@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#111022">
   <title>月陨棋局 · Moonfall Tactics</title>
   <meta name="description" content="与七名电脑玩家展开自走棋淘汰赛，体验六大种族、六大职业与十八种棋子。">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=skill-rework">
 </head>
 <body>
   <header class="topbar">
@@ -58,6 +58,6 @@
   </dialog>
   <dialog id="guide"><div class="dialog-top"><h2>玩法指南</h2><button data-close aria-label="关闭">×</button></div><ol><li>花金币招募棋子，将棋子从备战席拖入下半场。点击棋子再点击格子也可以移动。等级决定部署上限。点击「自动布阵」可根据本轮对手调整已上阵棋子的站位。</li><li>同名同星棋子集齐三枚会自动升星。种族与职业羁绊独立计算；每种棋子只按一个独特类型计数，同名升星不会增加羁绊数量。具体门槛和效果显示在右侧羁绊面板；不同羁绊会在 2、3 或 4 种棋子时激活。</li><li>保存金币赚取利息，每 5 金币多得 1 金币，最多 3。花 4 金币获得 4 经验，回合间也会自然获得 2 经验。</li><li>你和七名电脑玩家的初始生命均为 100。准备好后开始战斗，每轮配对交战；战败扣除生命，且伤害会随回合推进逐渐提高。生命归零即出局，成为最后存活的玩家即可夺冠。</li></ol><p>快捷键：R 刷新 · E 购买经验 · 空格 开战或继续 · Esc 取消选中</p></dialog>
   <dialog id="restartDialog"><div class="dialog-top"><h2>重新开局</h2><button data-close aria-label="关闭">×</button></div><p>当前进度将被新棋局替换。</p><div class="dialog-actions"><button data-close>继续本局</button><button id="confirmReset" class="primary">重新开局</button></div></dialog>
-  <script type="module" src="app.mjs"></script>
+  <script type="module" src="app.mjs?v=skill-rework"></script>
 </body>
 </html>

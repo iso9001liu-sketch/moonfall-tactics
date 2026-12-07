@@ -1,7 +1,7 @@
 import {
   COLS, ROWS, autoArrange, UNITS, FACTIONS, ROLES, xpNeeded, field, bench, roll,
   createGame, traits, buy, move, sellValue, addXp, enemies, begin, step, settle, advance,
-} from './engine.mjs';
+} from './engine.mjs?v=skill-rework';
 
 const $ = id => document.getElementById(id);
 const saveKey = 'moonfall-tactics-v2';
@@ -103,14 +103,22 @@ function renderBoard() {
     ...field(state),...enemies(state).map(piece=>({...piece,side:'enemy'})),
   ];
   const cells=new Map(pieces.map(piece=>[piece.pos,piece]));
-  const hits=new Map((combat?.events??[]).map(event=>[event.pos,event]));
+  const hits=new Map();
+  const priority=event=>event?.critical?3:event?.note?2:event?.special?1:event?0:-1;
+  for (const event of combat?.events??[]) {
+    const previous=hits.get(event.pos);
+    if (event.critical && previous?.critical && event.source===previous.source) {
+      hits.set(event.pos,{...event,damage:event.damage+previous.damage});
+    } else if (priority(event)>=priority(previous)) hits.set(event.pos,event);
+  }
+  const scorched=new Set(combat?.zones?.flatMap(zone=>zone.cells)??[]);
   html('board',Array.from({length:COLS*ROWS},(_,pos)=>{
     const p=cells.get(pos);
     const hit=hits.get(pos);
     const ally=pos>=COLS*ROWS/2;
     const name=p?`${UNITS[p.type].name}，${p.star} 星${p.hp===undefined?'':`，生命 ${p.hp}`}`:ally?'空格':'敌方阵地';
     const draggable=state.phase==='prep' && !inBattle() && p && p.side!=='enemy';
-    return `<button class="cell ${ally?'':'enemy-half'} ${p?'occupied':''} ${p?.id===selected?'selected':''} ${ally && selected!==null?'target':''}" data-area="field" data-pos="${pos}" ${p?`data-unit="${p.id}"`:''} ${draggable?'draggable="true"':''} ${!p&&!ally?'tabindex="-1"':''} aria-label="${Math.floor(pos/COLS)+1} 行 ${pos%COLS+1} 列，${name}">${p?token(p,Boolean(hit)):''}${hit?`<span class="damage ${hit.special?'special':''}" aria-hidden="true">−${hit.damage}</span>`:''}</button>`;
+    return `<button class="cell ${ally?'':'enemy-half'} ${p?'occupied':''} ${p?.id===selected?'selected':''} ${ally && selected!==null?'target':''} ${scorched.has(pos)?'scorched':''}" data-area="field" data-pos="${pos}" ${p?`data-unit="${p.id}"`:''} ${draggable?'draggable="true"':''} ${!p&&!ally?'tabindex="-1"':''} aria-label="${Math.floor(pos/COLS)+1} 行 ${pos%COLS+1} 列，${name}${scorched.has(pos)?'，余烬地带':''}">${p?token(p,Boolean(hit)):''}${hit?`<span class="damage ${hit.critical?'critical':hit.note?'effect':hit.special?'special':''}" aria-hidden="true">${hit.note??`${hit.critical?'暴击 ':''}−${hit.damage}`}</span>`:''}</button>`;
   }).join(''));
 }
 function renderBench() {
@@ -276,7 +284,8 @@ function tick() {
     const attacker=combat.fighters.find(p=>p.id===event.source);
     const target=combat.fighters.find(p=>p.id===event.target);
     if(event.special) {
-      addLog(`${UNITS[attacker.type].name} · ${event.skill} → ${UNITS[target.type].name} −${event.damage}`,'spell');
+      const detail=event.note??`−${event.damage}`;
+      addLog(`${UNITS[attacker.type].name} · ${event.skill} → ${UNITS[target.type].name} · ${detail}`,'spell');
       updated=true;
     }
   }
