@@ -22,7 +22,17 @@ if (!logs.length) logs.push({message:'八人淘汰赛已开始。'});
 function load() {
   try {
     const data = JSON.parse(localStorage.getItem(saveKey));
-    if (data && ['prep','result'].includes(data.phase) && data.pieces?.length >= 0 && data.history) return data;
+    if (data && ['prep','result'].includes(data.phase) && data.pieces?.length >= 0 && data.history) {
+      const oldMax=data.maxHp??40;
+      if (oldMax!==100) {
+        const scale=100/oldMax;
+        data.hp=Math.min(100,Math.round(data.hp*scale));
+        for (const bot of data.bots??[]) bot.hp=Math.min(100,Math.round(bot.hp*scale));
+        data.maxHp=100;
+        try { localStorage.setItem(saveKey,JSON.stringify(data)); } catch {}
+      }
+      return data;
+    }
   } catch {}
   return createGame();
 }
@@ -32,7 +42,16 @@ function save() {
 const inBattle = () => combat !== null && state.phase !== 'result';
 const final = () => state.rank!==null;
 const last = () => state.history.at(-1);
-const art = type => `--fallback:${FACTIONS[UNITS[type].faction].color}50;--portrait:url('portraits/${type}.webp')`;
+const newUnitSigils = ['✧','☼','☄','♆','◉','◈'];
+const art = type => {
+  const color=FACTIONS[UNITS[type].faction].color;
+  const isNew=type>=12;
+  const portrait=isNew
+    ? `radial-gradient(circle at 50% 28%,${color}88,transparent 42%),linear-gradient(145deg,#17132d,${color}66)`
+    : `url('portraits/${type}.webp')`;
+  const sigil=isNew?`'${newUnitSigils[type-12]}'`:'none';
+  return `--fallback:${color}50;--portrait:${portrait};--sigil:${sigil};--sigil-color:${color}`;
+};
 const starText = star => '★'.repeat(star);
 const html = (id,value) => { $(id).innerHTML=value; };
 const note = message => { $('notice').textContent=message; };
@@ -61,10 +80,11 @@ function renderRound() {
 function renderTraits() {
   const list=traits(field(state));
   $('activeCount').textContent=list.filter(item=>item.tier).length+' 已激活';
-  html('traits',list.map(({key,count,tier},index)=>{
+  html('traits',list.map(({key,count,tier,thresholds},index)=>{
     const {name,icon,color,effect}=allTraits[key];
-    return (index===4?'<div class="trait-break"></div>':'')+
-      `<div class="trait ${tier?'on':''}" title="2 / 3 枚不同棋子 · ${effect}" style="--t:${color}"><span class="gem" aria-hidden="true">${icon}</span><span>${name}</span><span class="count" aria-label="已部署 ${count} 种，羁绊 ${tier} 级">${count} / ${count<2?2:3}</span></div>`;
+    const next=thresholds[tier]??thresholds.at(-1);
+    return (index===Object.keys(FACTIONS).length?'<div class="trait-break"></div>':'')+
+      `<div class="trait ${tier?'on':''}" title="激活门槛：${thresholds.join(' / ')} 种不同棋子 · ${effect}" style="--t:${color}"><span class="gem" aria-hidden="true">${icon}</span><span>${name}</span><span class="count" aria-label="已部署 ${count} 种，羁绊 ${tier} 级">${count} / ${next}</span></div>`;
   }).join(''));
   const interest=Math.min(3,Math.floor(state.gold/5));
   const bonus=Number(Math.abs(state.streak)>=2);

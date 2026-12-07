@@ -1,16 +1,20 @@
 export const COLS = 7;
 export const ROWS = 6;
 export const FACTIONS = {
-  moon: {name:'月裔', icon:'☾', color:'#bfa8ff', effect:'攻击力 +12% / +22%', atk:[0,.12,.22]},
-  sun: {name:'烬盟', icon:'✹', color:'#ffae77', effect:'技能伤害 +24% / +42%', spell:[0,.24,.42]},
-  wild: {name:'森灵', icon:'❖', color:'#79e1bd', effect:'最大生命 +14% / +25%', hp:[0,.14,.25]},
-  frost: {name:'霜庭', icon:'✧', color:'#8fd5ff', effect:'受到的伤害 −10% / −18%', armor:[0,.10,.18]},
+  moon: {name:'月裔', icon:'☾', color:'#bfa8ff', thresholds:[2,3], effect:'攻击力 +8% / +16%', atk:[0,.08,.16]},
+  sun: {name:'烬盟', icon:'✹', color:'#ffae77', thresholds:[2,3], effect:'技能伤害 +10% / +20%', spell:[0,.10,.20]},
+  wild: {name:'森灵', icon:'❖', color:'#79e1bd', thresholds:[2,3], effect:'最大生命 +8% / +16%', hp:[0,.08,.16]},
+  frost: {name:'霜庭', icon:'✧', color:'#8fd5ff', thresholds:[2,3], effect:'受到的伤害 −7% / −13%', armor:[0,.07,.13]},
+  star: {name:'星裔', icon:'✶', color:'#ffe28a', thresholds:[2,3], effect:'每次攻击额外获得 4 / 7 点法力', manaGain:[0,4,7]},
+  abyss: {name:'渊裔', icon:'◉', color:'#70cbd5', thresholds:[2,3], effect:'造成实际生命伤害的 5% / 9% 转化为治疗', lifesteal:[0,.05,.09]},
 };
 export const ROLES = {
-  guard: {name:'先锋', icon:'⬟', color:'#e7be83', effect:'最大生命 +16% / +28%', hp:[0,.16,.28]},
-  mage: {name:'秘术', icon:'✦', color:'#c9afff', effect:'开场法力 +25 / +45', mana:[0,25,45]},
-  scout: {name:'游侠', icon:'➶', color:'#8ae8cb', effect:'攻击力 +12% / +22%', atk:[0,.12,.22]},
-  shade: {name:'影刃', icon:'✥', color:'#ff9fc8', effect:'攻击力 +9% / +16%，开场法力 +15 / +30', atk:[0,.09,.16], mana:[0,15,30]},
+  guard: {name:'先锋', icon:'⬟', color:'#e7be83', thresholds:[2,3,4], effect:'最大生命 +8% / +16% / +24%', hp:[0,.08,.16,.24]},
+  mage: {name:'秘术', icon:'✦', color:'#c9afff', thresholds:[2,3], effect:'开场法力 +15 / +30', mana:[0,15,30]},
+  scout: {name:'游侠', icon:'➶', color:'#8ae8cb', thresholds:[2,3,4], effect:'攻击力 +8% / +15% / +22%', atk:[0,.08,.15,.22]},
+  shade: {name:'影刃', icon:'✥', color:'#ff9fc8', thresholds:[2,3], effect:'攻击力 +8% / +16%，开场法力 +10 / +20', atk:[0,.08,.16], mana:[0,10,20]},
+  priest: {name:'司祭', icon:'✚', color:'#83d9ff', thresholds:[2], effect:'治疗与护盾效果 +25%', support:[0,.25]},
+  breaker: {name:'破阵', icon:'⚒', color:'#ff9c83', thresholds:[2], effect:'攻击无视目标 10% 伤害减免', penetration:[0,.10]},
 };
 const unit = (name,faction,role,cost,hp,atk,range,skill,description,ability) =>
   ({name,faction,role,cost,hp,atk,range,skill,description,ability});
@@ -27,6 +31,12 @@ export const UNITS = [
   unit('棘羽',   'wild','shade',3,630,98,1,'荆羽刺','对目标造成 2.25 倍攻击伤害，并使其接下来两次攻击或施法的伤害降低 30%。','weaken'),
   unit('凛歌',   'frost','mage',3,545,80,3,'冰晶回响','对目标造成 1.65 倍攻击伤害，并使其跳过下一次行动。','freeze'),
   unit('夜凛侯', 'frost','shade',4,715,112,1,'霜狱突袭','对目标造成 2.55 倍攻击伤害，并按实际扣除生命的 32% 回复自身。','leech'),
+  unit('星铸卫士','star','guard',2,720,58,1,'星铸壁垒','造成 1.6 倍攻击伤害，并为自身生成相当于最大生命 18% 的护盾，持续三拍。','shield'),
+  unit('星轨祭司','star','priest',3,520,67,3,'星辉祈疗','造成 1.35 倍攻击伤害，并为生命比例最低的一名友军回复 18% 最大生命。','mend'),
+  unit('陨星破阵者','star','breaker',4,625,94,2,'陨星破甲','造成 1.9 倍攻击伤害，并使目标的伤害减免降低 8 个百分点，持续三拍。','shatter'),
+  unit('深潮猎手','abyss','scout',2,460,74,3,'深潮穿刺','造成 2.1 倍攻击伤害，无视伤害减免。','pierce'),
+  unit('渊潮祭司','abyss','priest',3,560,68,3,'回潮护佑','造成 1.3 倍攻击伤害，并为生命比例最低的一名友军生成相当于最大生命 14% 的护盾，持续三拍。','ward'),
+  unit('虚蚀裂刃','abyss','breaker',4,610,100,1,'蚀骨裂伤','造成 1.9 倍攻击伤害，并在接下来两拍各造成 0.35 倍攻击伤害。','rend'),
 ];
 export const xpNeeded = level => [0,0,0,6,10,14,18][level];
 export const field = state => state.pieces.filter(piece => piece.area === 'field');
@@ -68,7 +78,7 @@ function playerStarters() {
 }
 
 export const createGame = () => pair({
-  round:1, level:3, xp:0, gold:10, hp:40, wins:0, streak:0, nextId:5, phase:'prep', locked:false,
+  round:1, level:3, xp:0, gold:10, hp:100, maxHp:100, wins:0, streak:0, nextId:5, phase:'prep', locked:false,
   shop:[0,1,2,3,4],
   pieces:playerStarters(),
   history:[],
@@ -76,10 +86,13 @@ export const createGame = () => pair({
 });
 export function traits(pieces) {
   const types = [...new Set(pieces.map(piece => piece.type))];
-  return [...Object.keys(FACTIONS),...Object.keys(ROLES)].map(key => {
+  const groups = {...FACTIONS,...ROLES};
+  return Object.entries(groups).map(([key,definition]) => {
     const faction = Object.hasOwn(FACTIONS,key);
     const count = types.filter(type => UNITS[type][faction ? 'faction':'role'] === key).length;
-    return {key,count,tier:count >= 3 ? 2 : count >= 2 ? 1:0};
+    const tier = definition.thresholds.reduce((level,required,index) =>
+      count >= required ? index+1 : level,0);
+    return {key,count,tier,thresholds:definition.thresholds};
   });
 }
 export function buy(state, slot) {
@@ -129,7 +142,7 @@ const botNames = ['灰烬旅人','荆棘女爵','白夜骑士','赤曜将军','�
 
 function createBots() {
   return botNames.map((name,index)=>{
-    const bot={id:index+1,name,hp:40,level:3,xp:0,gold:10,phase:'prep',nextId:5,pieces:playerStarters(),shop:[],streak:0};
+    const bot={id:index+1,name,hp:100,level:3,xp:0,gold:10,phase:'prep',nextId:5,pieces:playerStarters(),shop:[],streak:0};
     prepareBot(bot,1);
     return bot;
   });
@@ -142,7 +155,7 @@ function lineupScore(team) {
     const unit=UNITS[piece.type];
     return sum+(unit.hp*.08+unit.atk+unit.range*5)*[0,1,1.65,2.65][piece.star];
   },0);
-  const synergy=traits(team).reduce((sum,t)=>sum+(t.tier===2?50:t.tier===1?23:0),0);
+  const synergy=traits(team).reduce((sum,t)=>sum+([0,22,42,58][t.tier]??0),0);
   return power+synergy+Math.min(guards,2)*13+Math.min(melee,team.length-melee)*14;
 }
 
@@ -283,6 +296,10 @@ export function begin(state, opponent) {
         armor:bonus('armor'),
         spell:1+bonus('spell'),
         mana:bonus('mana'),
+        manaGain:bonus('manaGain'),
+        lifesteal:bonus('lifesteal'),
+        support:bonus('support'),
+        penetration:bonus('penetration'),
         range:def.range,
       };
     });
@@ -290,18 +307,23 @@ export function begin(state, opponent) {
   return {fighters:[...build(field(state),'ally'),...build(enemies(state,opponent),'enemy')],round:state.round,tick:0,events:[],result:null};
 }
 function hit(combat, fighter, target, raw, special, pierce=false) {
-  const incoming = Math.round(raw * (pierce ? 1 : 1-target.armor));
+  const armorBreak = target.armorBreakUntil > combat.tick ? (target.armorBreak ?? 0) : 0;
+  const effectiveArmor = Math.max(0,(target.armor ?? 0)-(fighter.penetration ?? 0)-armorBreak);
+  const incoming = Math.round(raw * (pierce ? 1 : 1-effectiveArmor));
   const shield = target.shieldUntil > combat.tick ? target.shield : 0;
   const absorbed = Math.min(incoming, shield);
   if (absorbed) target.shield -= absorbed;
   const damage = Math.min(target.hp, incoming-absorbed);
   target.hp -= damage;
-  if (damage) target.mana = Math.min(100,target.mana+9);
+  if (damage) {
+    target.mana = Math.min(100,target.mana+9);
+    if (fighter.hp>0 && fighter.lifesteal) heal(fighter,fighter,damage*fighter.lifesteal);
+  }
   combat.events.push({source:fighter.id,target:target.id,pos:target.pos,damage,special,skill:UNITS[fighter.type].skill});
   return damage;
 }
-function heal(fighter, amount) {
-  fighter.hp = Math.min(fighter.max, fighter.hp+Math.round(amount));
+function heal(source,target,amount) {
+  target.hp = Math.min(target.max,target.hp+Math.round(amount*(1+(source?.support??0))));
 }
 function cast(combat, fighter, targets, power) {
   const ability = UNITS[fighter.type].ability;
@@ -327,7 +349,7 @@ function cast(combat, fighter, targets, power) {
       break;
     case 'shield':
       strike(first,1.6);
-      fighter.shield=Math.round(fighter.max*.16);
+      fighter.shield=Math.round(fighter.max*.16*(1+(fighter.support??0)));
       fighter.shieldUntil=combat.tick+3;
       break;
     case 'execute':
@@ -340,7 +362,7 @@ function cast(combat, fighter, targets, power) {
       strike(first,1.55);
       const ally=combat.fighters.filter(unit=>unit!==fighter && unit.side===fighter.side && unit.hp>0 && unit.hp<unit.max)
         .sort((a,b)=>a.hp/a.max-b.hp/b.max)[0];
-      if (ally) heal(ally,ally.max*.16);
+      if (ally) heal(fighter,ally,ally.max*.16);
       break;
     }
     case 'column':
@@ -356,7 +378,34 @@ function cast(combat, fighter, targets, power) {
       first.frozen=true;
       break;
     case 'leech':
-      heal(fighter,strike(first,2.55)*.32);
+      heal(fighter,fighter,strike(first,2.55)*.32);
+      break;
+    case 'mend': {
+      strike(first,1.35);
+      const ally=combat.fighters.filter(unit=>unit.side===fighter.side && unit.hp>0 && unit.hp<unit.max)
+        .sort((a,b)=>a.hp/a.max-b.hp/b.max)[0];
+      if (ally) heal(fighter,ally,ally.max*.18);
+      break;
+    }
+    case 'ward': {
+      strike(first,1.3);
+      const ally=combat.fighters.filter(unit=>unit.side===fighter.side && unit.hp>0)
+        .sort((a,b)=>a.hp/a.max-b.hp/b.max)[0] ?? fighter;
+      const shield=Math.round(ally.max*.14*(1+(fighter.support??0)));
+      ally.shield=Math.max(ally.shield??0,shield);
+      ally.shieldUntil=combat.tick+3;
+      break;
+    }
+    case 'shatter':
+      strike(first,1.9);
+      if (first.hp>0) {
+        first.armorBreak=.08;
+        first.armorBreakUntil=combat.tick+3;
+      }
+      break;
+    case 'rend':
+      strike(first,1.9);
+      if (first.hp>0) first.burn={source:fighter.id,amount:Math.max(first.burn?.amount??0,power*.35),end:combat.tick+2};
       break;
   }
 }
@@ -387,7 +436,7 @@ export function step(combat) {
       continue;
     }
     const special = fighter.mana>=100;
-    fighter.mana=special?0:Math.min(100,fighter.mana+24);
+    fighter.mana=special?0:Math.min(100,fighter.mana+24+(fighter.manaGain??0));
     const power=fighter.atk*(fighter.weakened ? .7 : 1);
     if (fighter.weakened) fighter.weakened--;
     if (special) cast(combat,fighter,targets,power*fighter.spell);
@@ -398,7 +447,7 @@ export function step(combat) {
   if (!allies.length || !foes.length || combat.tick>=90) {
     const vitality = team=>team.reduce((total,f)=>total+f.hp/f.max,0);
     const won=allies.length>0 && (!foes.length || vitality(allies)>vitality(foes));
-    combat.result={won,damage:won?0:2+Math.max(1,foes.length)+Math.floor((combat.round-1)/3),survivors:won?allies.length:foes.length};
+    combat.result={won,damage:won?0:3+Math.max(1,foes.length)+Math.floor((combat.round-1)/2),survivors:won?allies.length:foes.length};
   }
 }
 export function autoArrange(state) {
@@ -478,12 +527,13 @@ export function settle(state,result) {
   const income=5+interest+Number(result.won)+bonus;
   const aliveBefore=state.bots.filter(bot=>bot.hp>0).length+1;
   const rival=state.bots.find(bot=>bot.id===state.opponent);
+  const damageFor=survivors=>3+Math.max(1,survivors)+Math.floor((state.round-1)/2);
   const updateBot=(bot,won,damage=0)=>{
     bot.hp=Math.max(0,bot.hp-damage);
     bot.streak=won?Math.max(1,bot.streak+1):Math.min(-1,bot.streak-1);
     bot.gold+=5+Number(won)+Math.min(3,Math.floor(bot.gold/5))+Number(Math.abs(bot.streak)>=2);
   };
-  updateBot(rival,!result.won,result.won?2+result.survivors+Math.floor((state.round-1)/3):0);
+  updateBot(rival,!result.won,result.won?damageFor(result.survivors):0);
   const otherResults=[];
   for(const [left,right] of state.matches) {
     const a=state.bots.find(bot=>bot.id===left), b=state.bots.find(bot=>bot.id===right);
@@ -493,7 +543,7 @@ export function settle(state,result) {
     const winner=battle.result.won?a:b;
     const loser=battle.result.won?b:a;
     updateBot(winner,true);
-    updateBot(loser,false,2+battle.result.survivors+Math.floor((state.round-1)/3));
+    updateBot(loser,false,damageFor(battle.result.survivors));
     otherResults.push(winner.name+'击败'+loser.name);
   }
   let rank=aliveBefore;
