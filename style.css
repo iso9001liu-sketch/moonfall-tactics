@@ -208,6 +208,13 @@ kbd { margin-left: 4px; border: 1px solid #4a4f54; border-radius: 3px; padding: 
 .codex-links { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
 .codex-links .quiet { padding: 4px 6px; }
 .codex-links .quiet span { color: var(--trait); }
+.codex-links .quiet[aria-pressed="true"] { border-color: var(--trait); color: #f4f4ed; background: color-mix(in srgb, var(--trait) 24%, #20252c); }
+.codex-summary { padding: 8px 12px 0; color: var(--muted); font-size: 13px; }
+.codex-effects { display: grid; gap: 4px; }
+.codex-effects:not(:empty) { margin-top: 6px; }
+.codex-effects summary { color: var(--trait); cursor: pointer; }
+.codex-effects ul { margin: 4px 0; padding-inline-start: 22px; line-height: 1.5; }
+.codex-empty { padding: 12px; color: var(--muted); font-size: 14px; }
 .codex-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; padding: 12px; }
 .codex-card { display: flex; gap: 7px; min-width: 0; align-items: start; padding: 6px; border: 1px solid #3c4650; border-left-color: var(--tier); border-radius: 4px; color: #c8cfd2; }
 .codex-card .portrait { width: 45px; flex: 0 0 auto; border-radius: 4px; }

@@ -21,6 +21,7 @@ import './engine.mjs?v=roster-24';
   let timer = null;
   let toastTimer = null;
   const fighterNodes = new Map();
+  const codexFilter = { faction: null, role: null };
 
   function load() {
     try {
@@ -352,26 +353,55 @@ import './engine.mjs?v=roster-24';
   }
 
   function showCodex() {
+    codexFilter.faction = codexFilter.role = null;
     const groups = ['种族', '职业'].map(kind => {
       const links = Object.entries(traits).filter(([, trait]) => trait.kind === kind).map(([id, trait]) =>
-        `<button type="button" class="quiet" data-trait="${id}" style="--trait:${trait.color}"><span>${trait.icon}</span> ${trait.name}</button>`
+        `<button type="button" class="quiet" data-codex-trait="${id}" aria-pressed="false" aria-controls="codex-roster" style="--trait:${trait.color}"><span aria-hidden="true">${trait.icon}</span> ${trait.name}</button>`
       ).join('');
-      return `<div><h3>${kind}羁绊</h3><div class="codex-links">${links}</div></div>`;
+      return `<div><h3>${kind}羁绊</h3><div class="codex-links" role="group" aria-label="${kind}筛选">${links}</div></div>`;
+    }).join('');
+    showDialog('棋子与羁绊图鉴', `<div class="codex-traits">${groups}</div>
+      <div class="codex-summary"><p id="codex-count" role="status"></p><div id="codex-effects" class="codex-effects"></div></div>
+      <div id="codex-roster"></div>`);
+    renderCodexRoster();
+  }
+
+  function renderCodexRoster() {
+    const { faction, role } = codexFilter;
+    const matches = Object.values(units).filter(unit => (!faction || unit.faction === faction) && (!role || unit.role === role));
+    byId('codex-count').textContent = `共 ${matches.length} 枚棋子`;
+    byId('codex-effects').innerHTML = [faction, role].filter(Boolean).map(id => {
+      const trait = traits[id];
+      return `<details><summary style="--trait:${trait.color}">${trait.name}效果</summary><ul>${traitTierItems(trait)}</ul></details>`;
     }).join('');
     const roster = [1, 2, 3, 4].map(cost => {
-      const list = Object.values(units).filter(unit => unit.cost === cost);
+      const list = matches.filter(unit => unit.cost === cost);
+      if (!list.length) return '';
       const cards = list.map(unit => `<article class="codex-card tier-${unit.cost}">${portrait(unit)}<div><h4>${unit.name}</h4><p>${traits[unit.faction].name} · ${traits[unit.role].name}</p><small>${unit.skill} · ${unit.description}</small></div></article>`).join('');
       return `<section class="codex-tier tier-${cost}"><h3>${cost} 费 · ${list.length} 枚</h3><div class="codex-grid">${cards}</div></section>`;
     }).join('');
-    showDialog('棋子与羁绊图鉴', `<div class="codex-traits">${groups}</div>${roster}`);
+    byId('codex-roster').innerHTML = roster || '<p class="codex-empty">当前组合没有符合条件的棋子。再点一次已选羁绊可取消。</p>';
+  }
+
+  function selectCodexTrait(id) {
+    const dimension = traits[id].kind === '种族' ? 'faction' : 'role';
+    codexFilter[dimension] = codexFilter[dimension] === id ? null : id;
+    const active = Object.values(codexFilter);
+    for (const button of ui.modal.querySelectorAll('[data-codex-trait]')) {
+      button.setAttribute('aria-pressed', active.includes(button.dataset.codexTrait));
+    }
+    renderCodexRoster();
+  }
+
+  function traitTierItems(trait) {
+    return trait.tiers.map(([required, value]) => `<li><b>${required} 枚</b> · ${trait.describe(value)}</li>`).join('');
   }
 
   function showTrait(id) {
     const trait = traits[id];
     const members = Object.values(units).filter(unit => unit.faction === id || unit.role === id).sort((a, b) => a.cost - b.cost);
-    const tiers = trait.tiers.map(([required, value]) => `<li><b>${required} 枚</b> · ${trait.describe(value)}</li>`).join('');
     showDialog(trait.name, `<div class="guide"><p>${trait.kind}羁绊 · 共 ${members.length} 种棋子 · 效果适用于该羁绊成员</p>
-      <ul>${tiers}</ul><p>${members.map(unit => `${unit.name}（${unit.cost} 费）`).join('、')}</p>
+      <ul>${traitTierItems(trait)}</ul><p>${members.map(unit => `${unit.name}（${unit.cost} 费）`).join('、')}</p>
       <button type="button" class="quiet" data-action="codex">查看完整图鉴</button></div>`);
   }
 
@@ -422,12 +452,13 @@ import './engine.mjs?v=roster-24';
   document.addEventListener('click', event => {
     const node = event.target.closest('button');
     if (!node || node.disabled) return;
-    const { action, buy, zone, player, trait } = node.dataset;
+    const { action, buy, zone, player, trait, codexTrait } = node.dataset;
     if (action) actions[action]();
     if (buy !== undefined) runAction(game.buy(state, Number(buy)));
     if (zone) selectSlot(slotFrom(node));
     if (player !== undefined) showPlayer(Number(player));
     if (trait) showTrait(trait);
+    if (codexTrait) selectCodexTrait(codexTrait);
   });
 
   document.addEventListener('dragstart', event => {
