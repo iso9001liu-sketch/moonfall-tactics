@@ -1,386 +1,477 @@
-import {
-  COLS, ROWS, autoArrange, UNITS, FACTIONS, ROLES, xpNeeded, field, bench, roll,
-  createGame, traits, buy, move, sellValue, addXp, enemies, begin, step, settle, advance,
-} from './engine.mjs?v=skill-rework';
+import './engine.mjs?v=roster-24';
 
-const $ = id => document.getElementById(id);
-const saveKey = 'moonfall-tactics-v2';
-const palette = ['','#7c8db6','#72c9a3','#a881ee','#e9ba6b'];
-const allTraits = {...FACTIONS,...ROLES};
-let state = load();
-let selected = null;
-let inspected = null;
-let combat = null;
-let timer = null;
-let speed = 1;
-let logs = state.history.slice().reverse().map((result, index)=>({
-  message:`第 ${state.history.length-index} 轮 · ${result.won?'胜利':`战败，生命 −${result.damage}`}`,
-  style:result.won?'positive':'negative',
-}));
-if (!logs.length) logs.push({message:'八人淘汰赛已开始。'});
+(() => {
+  const { traits, units, rivals, rules } = MistData;
+  const game = MistGame;
+  const byId = id => document.getElementById(id);
+  const saveKey = 'mistbound-match-v2';
+  const ui = Object.fromEntries([
+    'stats', 'traits', 'trait-total', 'inspector', 'round-label', 'match-title', 'phase', 'board', 'fighters', 'board-banner',
+    'board-count', 'bench-count', 'bench', 'sell', 'alive-count', 'players', 'report', 'battle', 'speed', 'shop', 'odds',
+    'lock', 'refresh', 'train', 'toast', 'modal', 'modal-title', 'modal-content',
+  ].map(id => [id, byId(id)]));
+  const speeds = [1, 2, 4];
+  const rankLetters = 'ABCDEFGH';
+  let state = load();
+  let selection = null;
+  let inspected = null;
+  let dragged = null;
+  let speedIndex = 0;
+  let playback = null;
+  let timer = null;
+  let toastTimer = null;
+  const fighterNodes = new Map();
 
-function load() {
-  try {
-    const data = JSON.parse(localStorage.getItem(saveKey));
-    if (data && ['prep','result'].includes(data.phase) && data.pieces?.length >= 0 && data.history) {
-      const oldMax=data.maxHp??40;
-      if (oldMax!==100) {
-        const scale=100/oldMax;
-        data.hp=Math.min(100,Math.round(data.hp*scale));
-        for (const bot of data.bots??[]) bot.hp=Math.min(100,Math.round(bot.hp*scale));
-        data.maxHp=100;
-        try { localStorage.setItem(saveKey,JSON.stringify(data)); } catch {}
+  function load() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(saveKey));
+      if (saved?.version === 2 && ['prepare', 'result'].includes(saved.phase) && saved.bots?.length === rivals.length) {
+        saved.startingHealth ??= 40; // Existing matches used 40 starting health.
+        return saved;
       }
-      return data;
+    } catch { /* A local file can run with storage disabled. */ }
+    return game.create();
+  }
+
+  function save() {
+    try { localStorage.setItem(saveKey, JSON.stringify(state)); } catch { /* Play remains available. */ }
+  }
+
+  function notice(message) {
+    if (!message) return;
+    clearTimeout(toastTimer);
+    ui.toast.textContent = message;
+    ui.toast.hidden = false;
+    toastTimer = setTimeout(() => { ui.toast.hidden = true; }, 2100);
+  }
+
+  function portrait(unit) {
+    return `<span class="portrait" style="--art:url(assets/${unit.sheet}.jpg);--px:${(unit.index % 4) * 100 / 3}%;--py:${Math.floor(unit.index / 4) * 50}%;--ink:${unit.color}" aria-hidden="true">${unit.glyph}</span>`;
+  }
+
+  function token(piece, enemy = false) {
+    const unit = units[piece.type];
+    return `<span class="token ${enemy ? 'opponent' : 'ally'}">${portrait(unit)}<span class="stars">${'★'.repeat(piece.star)}</span></span>`;
+  }
+
+  function stat(icon, color, label, value, hint) {
+    return `<div class="stat" style="--stat:${color}"><span class="stat-icon" aria-hidden="true">${icon}</span><div><span class="stat-label">${label}</span><strong>${value}</strong>${hint ? ` <small>${hint}</small>` : ''}</div></div>`;
+  }
+
+  function renderStats() {
+    const xpTarget = rules.xpTargets[state.level];
+    ui.stats.innerHTML = [
+      stat('♡', '#e88b85', '生命', state.health, `/ ${state.startingHealth}`),
+      stat('◉', '#e4bb79', '金币', state.gold, `+${game.interest(state)} 利息`),
+      stat('◇', '#88caca', '等级', `Lv.${state.level}`, xpTarget ? `${state.xp}/${xpTarget} XP` : '满级'),
+    ].join('');
+  }
+
+  function renderTraits() {
+    const synergy = game.synergy(game.allies(state));
+    const entries = Object.entries(synergy).filter(([, value]) => value.count).sort((a, b) => b[1].level - a[1].level || b[1].count - a[1].count);
+    ui['trait-total'].textContent = `${entries.filter(([, value]) => value.level).length} 激活`;
+    const groups = ['种族', '职业'].map(kind => {
+      const rows = entries.filter(([id]) => traits[id].kind === kind).map(([id, value]) => {
+        const trait = traits[id];
+        const title = value.level ? trait.describe(value.value) : `上阵 ${trait.tiers[0][0]} 种${trait.name}棋子即可激活`;
+        return `<button type="button" class="trait ${value.level ? 'active' : ''}" data-trait="${id}" title="${title}" style="--trait:${trait.color}">
+          <span class="trait-icon" aria-hidden="true">${trait.icon}</span><span class="trait-desc"><strong>${trait.name}</strong>
+          <small>${trait.tiers.map(([required]) => `<span class="${value.count >= required ? 'reached' : ''}">${required}</span>`).join('<i></i>')}</small></span>
+          <b>${value.count}</b></button>`;
+      }).join('');
+      return rows ? `<div class="trait-group"><h3>${kind}</h3>${rows}</div>` : '';
+    });
+    ui.traits.innerHTML = groups.join('') || '<p class="empty-copy">部署不同棋子以激活羁绊。</p>';
+  }
+
+  function renderInspector() {
+    const piece = selection ? state[selection.zone][selection.index] : inspected;
+    if (!piece) {
+      ui.inspector.innerHTML = '<div class="panel-head"><h2><span class="head-icon" aria-hidden="true">◇</span> 棋子详情</h2></div><div class="inspect-empty"><span aria-hidden="true">♞</span><p>点选棋子查看属性与技能</p></div>';
+      return;
     }
-  } catch {}
-  return createGame();
-}
-function save() {
-  try { localStorage.setItem(saveKey,JSON.stringify(state)); } catch {}
-}
-const inBattle = () => combat !== null && state.phase !== 'result';
-const final = () => state.rank!==null;
-const last = () => state.history.at(-1);
-const newUnitSigils = ['✧','☼','☄','♆','◉','◈'];
-const art = type => {
-  const color=FACTIONS[UNITS[type].faction].color;
-  const isNew=type>=12;
-  const portrait=isNew
-    ? `radial-gradient(circle at 50% 28%,${color}88,transparent 42%),linear-gradient(145deg,#17132d,${color}66)`
-    : `url('portraits/${type}.webp')`;
-  const sigil=isNew?`'${newUnitSigils[type-12]}'`:'none';
-  return `--fallback:${color}50;--portrait:${portrait};--sigil:${sigil};--sigil-color:${color}`;
-};
-const starText = star => '★'.repeat(star);
-const html = (id,value) => { $(id).innerHTML=value; };
-const note = message => { $('notice').textContent=message; };
-const addLog = (message,style='') => { logs.unshift({message,style}); logs=logs.slice(0,35); };
-const actionLabel = () => inBattle() ? '自动战斗中' : state.phase==='result' ? final()?'重新开局':'下一轮' : '⚔  开始战斗';
-function renderResources() {
-  const stats = [
-    ['♥','生命',state.hp,'red'],['◉','金币',state.gold,'gold'],
-    ['◇','等级',state.level,'accent-icon'],['▤','经验',state.level===7?'已满':state.xp+'/'+xpNeeded(state.level),'green'],
-  ];
-  html('resources',stats.map(([icon,label,value,color])=>`<div class="stat"><span class="icon ${color}" aria-hidden="true">${icon}</span><small>${label}</small><b>${value}</b></div>`).join(''));
-}
-function renderRound() {
-  $('roundTitle').textContent=`第 ${state.round} 轮`;
-  const opponent=state.bots.find(bot=>bot.id===state.opponent);
-  const living=state.bots.filter(bot=>bot.hp>0).length+Number(state.hp>0);
-  $('roundSub').textContent=`八人淘汰赛 · 剩余 ${living} 人`;
-  $('phase').textContent=inBattle()?'战斗阶段':state.phase==='result'?'回合结算':'准备阶段';
-  html('roundTrack',[{id:0,name:'你',hp:state.hp,rank:state.rank},...state.bots]
-    .sort((a,b)=>b.hp-a.hp||(a.rank??0)-(b.rank??0))
-    .map(player=>`<div class="standing ${player.id===state.opponent?'rival':''} ${player.hp===0?'out':''}"><span>${player.name}</span><b>${player.hp>0?'♥ '+player.hp:'第 '+player.rank+' 名'}</b></div>`).join(''));
-  $('enemyLabel').textContent='◆  对手 · '+opponent.name;
-  $('population').textContent=`人口 ${field(state).length} / ${state.level}`;
-  $('speed').textContent=speed+'× 速度';
-}
-function renderTraits() {
-  const list=traits(field(state));
-  $('activeCount').textContent=list.filter(item=>item.tier).length+' 已激活';
-  html('traits',list.map(({key,count,tier,thresholds},index)=>{
-    const {name,icon,color,effect}=allTraits[key];
-    const next=thresholds[tier]??thresholds.at(-1);
-    return (index===Object.keys(FACTIONS).length?'<div class="trait-break"></div>':'')+
-      `<div class="trait ${tier?'on':''}" title="激活门槛：${thresholds.join(' / ')} 种不同棋子 · ${effect}" style="--t:${color}"><span class="gem" aria-hidden="true">${icon}</span><span>${name}</span><span class="count" aria-label="已部署 ${count} 种，羁绊 ${tier} 级">${count} / ${next}</span></div>`;
-  }).join(''));
-  const interest=Math.min(3,Math.floor(state.gold/5));
-  const bonus=Number(Math.abs(state.streak)>=2);
-  const items=[['基础收入',5],['当前利息',interest],['当前连胜 / 连败奖励',bonus]];
-  html('income',items.map(([label,value])=>`<div class="moneyline"><span>${label}</span><b class="gold">+${value}</b></div>`).join('')+
-    `<div class="moneyline total"><span>${state.phase==='result'?'结算收入':'预计收入'}</span><b class="gold">◉ ${state.phase==='result'?last().income:5+interest+bonus}</b></div>`);
-}
-function token(piece,hit=false) {
-  const name=UNITS[piece.type].name;
-  return `<span class="unit ${piece.side==='enemy'?'enemy':''}"><span class="token-art sprite ${hit?'hit':''}" style="${art(piece.type)}"></span><span class="stars">${starText(piece.star)}</span><span class="unit-name">${name}</span>${
-    piece.hp===undefined?'':`<span class="bars"><i style="width:${piece.hp/piece.max*100}%"></i></span><span class="bars mana"><i style="width:${piece.mana}%"></i></span>`
-  }</span>`;
-}
-function renderBoard() {
-  const pieces=combat?combat.fighters.filter(fighter=>fighter.hp>0):[
-    ...field(state),...enemies(state).map(piece=>({...piece,side:'enemy'})),
-  ];
-  const cells=new Map(pieces.map(piece=>[piece.pos,piece]));
-  const hits=new Map();
-  const priority=event=>event?.critical?3:event?.note?2:event?.special?1:event?0:-1;
-  for (const event of combat?.events??[]) {
-    const previous=hits.get(event.pos);
-    if (event.critical && previous?.critical && event.source===previous.source) {
-      hits.set(event.pos,{...event,damage:event.damage+previous.damage});
-    } else if (priority(event)>=priority(previous)) hits.set(event.pos,event);
+    const unit = units[piece.type];
+    const multiplier = [0, 1, 1.68, 2.75][piece.star];
+    ui.inspector.innerHTML = `<div class="inspect-title">${portrait(unit)}<div><h2>${unit.name}</h2><span>${'★'.repeat(piece.star)} <small>${traits[unit.faction].name} · ${traits[unit.role].name}</small></span></div></div>
+      <div class="inspect-stats"><span title="基础生命">♡ ${Math.round(unit.hp * multiplier)}</span><span title="基础攻击">⚔ ${Math.round(unit.attack * multiplier)}</span><span title="射程">◎ ${unit.range}</span></div>
+      <div class="inspect-skill"><b>${unit.skill}</b><p>${unit.description}</p></div>`;
   }
-  const scorched=new Set(combat?.zones?.flatMap(zone=>zone.cells)??[]);
-  html('board',Array.from({length:COLS*ROWS},(_,pos)=>{
-    const p=cells.get(pos);
-    const hit=hits.get(pos);
-    const ally=pos>=COLS*ROWS/2;
-    const name=p?`${UNITS[p.type].name}，${p.star} 星${p.hp===undefined?'':`，生命 ${p.hp}`}`:ally?'空格':'敌方阵地';
-    const draggable=state.phase==='prep' && !inBattle() && p && p.side!=='enemy';
-    return `<button class="cell ${ally?'':'enemy-half'} ${p?'occupied':''} ${p?.id===selected?'selected':''} ${ally && selected!==null?'target':''} ${scorched.has(pos)?'scorched':''}" data-area="field" data-pos="${pos}" ${p?`data-unit="${p.id}"`:''} ${draggable?'draggable="true"':''} ${!p&&!ally?'tabindex="-1"':''} aria-label="${Math.floor(pos/COLS)+1} 行 ${pos%COLS+1} 列，${name}${scorched.has(pos)?'，余烬地带':''}">${p?token(p,Boolean(hit)):''}${hit?`<span class="damage ${hit.critical?'critical':hit.note?'effect':hit.special?'special':''}" aria-hidden="true">${hit.note??`${hit.critical?'暴击 ':''}−${hit.damage}`}</span>`:''}</button>`;
-  }).join(''));
-}
-function renderBench() {
-  const pieces=bench(state);
-  $('benchCount').textContent=pieces.length+' / 8';
-  html('bench',Array.from({length:8},(_,pos)=>{
-    const p=pieces.find(piece=>piece.pos===pos);
-    return `<button class="slot ${p?'occupied':''} ${p?.id===selected?'selected':''} ${selected!==null?'target':''}" data-area="bench" data-pos="${pos}" ${p?`data-unit="${p.id}"`:''} ${p&&!inBattle()&&state.phase==='prep'?'draggable="true"':''} aria-label="备战席 ${pos+1}，${p?UNITS[p.type].name+'，'+p.star+' 星':'空位'}">${p?token(p):''}</button>`;
-  }).join(''));
-  const piece=state.pieces.find(p=>p.id===selected);
-  $('sell').disabled=!piece || inBattle() || state.phase!=='prep';
-  $('sell').textContent=piece?`出售 · ◉ ${sellValue(piece)}`:'出售';
-}
-function renderShop() {
-  const blocked=state.phase!=='prep'||inBattle();
-  $('reroll').disabled=blocked||state.gold<2;
-  $('xp').disabled=blocked||state.gold<4||state.level===7;
-  $('lock').disabled=blocked;
-  $('lock').textContent=state.locked?'已锁定':'锁定';
-  $('lock').setAttribute('aria-pressed',state.locked);
-  html('shopCards',state.shop.map((type,index)=>{
-    if(type==null) return '<div class="card empty-card">已招募</div>';
-    const def=UNITS[type];
-    const faction=FACTIONS[def.faction];
-    const role=ROLES[def.role];
-    const label=`${def.name} · ${faction.name} / ${role.name} · ${def.cost} 金币`;
-    return `<button class="card" data-shop="${index}" data-type="${type}" style="--rarity:${palette[def.cost]}" aria-label="招募 ${label}" title="${label} · ${def.skill}：${def.description}" ${blocked||state.gold<def.cost?'disabled':''}><span class="card-art sprite" style="${art(type)}"></span><span class="price">◉ ${def.cost}</span><span class="card-info"><b>${def.name}</b><small><span style="color:${faction.color}">${faction.icon}</span> ${faction.name} · ${role.name}</small></span></button>`;
-  }).join(''));
-}
-function renderLog() {
-  html('journal',logs.map(({message,style})=>`<div class="log ${style}">${message}</div>`).join(''));
-}
-function renderInspect() {
-  const unit=state.pieces.find(p=>p.id===selected);
-  const piece=inspected??unit;
-  const type=piece?.type;
-  $('inspectHeading').textContent=type===undefined?'棋子详情':UNITS[type].name;
-  if(type===undefined) {
-    html('inspect','<p>点击棋盘或备战席上的棋子查看技能。鼠标悬停在商店卡牌上可预览。</p>');
-    return;
+
+  function samePosition(a, b) {
+    return a?.zone === b?.zone && a?.index === b?.index;
   }
-  const def=UNITS[type], faction=FACTIONS[def.faction], role=ROLES[def.role];
-  const factor=[0,1,1.65,2.65][piece.star??1];
-  html('inspect',`<div class="inspect-art sprite" style="${art(type)}"></div><span class="gold">${starText(piece.star??1)}</span><div class="inspect-tags"><span style="--t:${faction.color}">${faction.name}</span><span style="--t:${role.color}">${role.name}</span></div><div class="inspect-stats"><span>♥ ${piece.max??Math.round(def.hp*factor)}</span><span>⚔ ${Math.round(piece.atk??def.atk*factor)}</span><span>射程 ${def.range}</span></div><p><b>${def.skill}</b><br>${def.description}</p>`);
-}
-function renderResult() {
-  $('autoArrange').disabled=inBattle() || state.phase!=='prep' || !field(state).length;
-  $('action').disabled=inBattle() || (state.phase==='prep' && !field(state).length);
-  $('action').textContent=actionLabel();
-  const result=$('result');
-  result.hidden=state.phase!=='result';
-  if (result.hidden) return;
-  const outcome=last();
-  const title=final()?(state.rank===1?'月陨之夜 · 夺冠':`淘汰 · 第 ${state.rank} 名`):(outcome.won?'回合胜利':'回合失利');
-  const summary=final()?`总战绩 ${state.wins} 胜 / ${state.history.length-state.wins} 负 · 剩余生命 ${state.hp}`:
-    `${outcome.won?`存活棋子 ${outcome.survivors}`:`生命 −${outcome.damage}`} · 下轮金币 +${outcome.income}`;
-  html('result',`<div class="result-box"><h2 class="${outcome.won?'green':'red'}">${title}</h2><p>${summary}</p><button class="primary" data-continue>${actionLabel()}</button></div>`);
-  $('action').disabled=true;
-}
-function render() {
-  renderResources(); renderRound(); renderTraits(); renderBoard(); renderBench();
-  renderShop(); renderLog(); renderInspect(); renderResult();
-}
-function place(id,area,pos) {
-  if(inBattle() || state.phase!=='prep') return;
-  if(move(state,id,area,pos)) {
-    selected=null; inspected=null; note('已调整站位');
-    save(); render();
-  } else {
-    note(area==='field' && pos>=21?'人口已满。可提升等级，或与已部署棋子交换。':'请选择己方阵地或备战席。');
-  }
-}
-function clickCell(event) {
-  const cell=event.target.closest('[data-area]');
-  if(!cell) return;
-  const id=Number(cell.dataset.unit);
-  const pos=Number(cell.dataset.pos);
-  const area=cell.dataset.area;
-  const piece=state.pieces.find(p=>p.id===id);
-  if(state.phase==='prep' && !inBattle()) {
-    if(selected!==null && id!==selected) {
-      if(area==='bench'||pos>=21) {place(selected,area,pos);return;}
+
+  function renderSlots() {
+    const enemy = game.opponent(state);
+    const preview = new Map(game.lineup(enemy, true).map(piece => [game.cell(piece.x, piece.y), piece]));
+    const preparation = state.phase === 'prepare';
+    const animate = state.phase === 'combat';
+    for (const [zone, root] of [['board', ui.board], ['bench', ui.bench]]) {
+      const slots = state[zone];
+      root.innerHTML = slots.map((ownPiece, index) => {
+        const row = Math.floor(index / rules.size);
+        const col = index % rules.size;
+        const foe = zone === 'board' && row < rules.firstPlayerRow;
+        const piece = foe ? preview.get(index) : ownPiece;
+        const playing = zone === 'board' && animate;
+        const slotName = zone === 'bench' ? `备战位 ${index + 1}` : `${rankLetters[col]}${row + 1}`;
+        const selected = samePosition(selection, { zone, index });
+        const content = piece && !playing ? token(piece, foe) : zone === 'bench' ? `<span aria-hidden="true">${index + 1}</span>` : '';
+        const side = foe ? 'foe-cell' : 'ally-cell';
+        const shade = (row + col) % 2 ? 'shade' : '';
+        const classes = [zone === 'board' ? 'square' : 'bench-slot', side, shade, piece && !playing ? 'occupied' : '', selected ? 'selected' : ''].join(' ');
+        const interactive = !animate && ((!foe && preparation) || Boolean(piece));
+        const open = zone === 'board' && foe && !interactive ? '<div' : '<button type="button"';
+        const close = zone === 'board' && foe && !interactive ? '</div>' : '</button>';
+        return `${open} class="${classes}" data-zone="${zone}" data-index="${index}" aria-label="${slotName}${piece ? ` ${units[piece.type].name} ${piece.star}星` : ' 空'}"
+          ${!interactive && close === '</button>' ? 'disabled' : ''} ${piece && !foe && preparation ? 'draggable="true"' : ''}>${content}${close}`;
+      }).join('');
     }
-    selected=piece&&selected!==id?id:null;
-    inspected=piece?null:enemies(state).find(p=>p.id===id)??null;
-    if(selected!==null) note('已选中 '+UNITS[piece.type].name+'。点击格子移动或交换。');
-    renderBoard(); renderBench(); renderInspect();
-    document.querySelector(`[data-area="${area}"][data-pos="${pos}"]`)?.focus();
-  } else {
-    inspected=combat?.fighters.find(p=>p.id===id)??piece??null;
-    renderInspect();
+    ui['board-count'].textContent = `${game.allies(state).length} / ${state.level}`;
+    ui['bench-count'].textContent = `${state.bench.filter(Boolean).length} / ${rules.benchSize}`;
+    ui.sell.disabled = !preparation || !selection || !state[selection.zone][selection.index];
   }
-}
-for (const id of ['board','bench']) {
-  const area=$(id);
-  area.addEventListener('click',clickCell);
-  area.addEventListener('dragstart',event=>{
-    const item=event.target.closest('[draggable="true"]');
-    if(!item) return;
-    event.dataTransfer.setData('text/plain',item.dataset.unit);
-    event.dataTransfer.effectAllowed='move';
-  });
-  area.addEventListener('dragover',event=>{
-    if(!inBattle() && state.phase==='prep' && event.target.closest('[data-area]')) event.preventDefault();
-  });
-  area.addEventListener('drop',event=>{
-    event.preventDefault();
-    const cell=event.target.closest('[data-area]');
-    if(cell) place(Number(event.dataTransfer.getData('text/plain')),cell.dataset.area,Number(cell.dataset.pos));
-  });
-}
-$('shopCards').addEventListener('click',event=>{
-  const card=event.target.closest('[data-shop]');
-  if(!card || inBattle()) return;
-  const message=buy(state,Number(card.dataset.shop));
-  if(!message) return;
-  if(!state.pieces.some(p=>p.id===selected)) selected=null;
-  inspected={type:Number(card.dataset.type)};
-  note(message); save(); render();
-});
-$('shopCards').addEventListener('pointerover',event=>{
-  const card=event.target.closest('[data-type]');
-  if(!card || inBattle() || card.contains(event.relatedTarget)) return;
-  inspected={type:Number(card.dataset.type)};
-  renderInspect();
-});
-$('shopCards').addEventListener('focusin',event=>{
-  if(event.target.dataset.type===undefined) return;
-  inspected={type:Number(event.target.dataset.type)};
-  renderInspect();
-});
-$('reroll').onclick=()=>{
-  if($('reroll').disabled) return;
-  state.gold-=2; state.shop=roll(state.level); inspected=null;
-  note('商店已刷新'); save(); render();
-};
-$('xp').onclick=()=>{
-  if($('xp').disabled) return;
-  state.gold-=4;
-  const previous=state.level;
-  addXp(state,4);
-  note(state.level>previous?`升至 ${state.level} 级，可部署更多棋子`:'已获得 4 经验');
-  save(); render();
-};
-$('lock').onclick=()=>{
-  if($('lock').disabled) return;
-  state.locked=!state.locked;
-  note(state.locked?'锁定当前商店，剩余卡牌将保留到下一轮。':'商店已解锁');
-  save(); renderShop();
-};
-$('sell').onclick=()=>{
-  if($('sell').disabled) return;
-  const piece=state.pieces.find(p=>p.id===selected);
-  if(!piece) return;
-  state.gold+=sellValue(piece); state.pieces=state.pieces.filter(p=>p.id!==selected);
-  note('已出售 '+UNITS[piece.type].name);
-  selected=null; inspected=null; save(); render();
-};
-function tick() {
-  step(combat);
-  let updated=false;
-  for(const event of combat.events) {
-    const attacker=combat.fighters.find(p=>p.id===event.source);
-    const target=combat.fighters.find(p=>p.id===event.target);
-    if(event.special) {
-      const detail=event.note??`−${event.damage}`;
-      addLog(`${UNITS[attacker.type].name} · ${event.skill} → ${UNITS[target.type].name} · ${detail}`,'spell');
-      updated=true;
+
+  function renderArena() {
+    const opponent = rivals[state.opponent - 1];
+    const outcome = game.outcome(state);
+    const phaseLabel = { prepare: '备战阶段', combat: '战斗进行中', result: outcome ? '对局结束' : '回合结算' };
+    ui['round-label'].textContent = `第 ${String(state.round).padStart(2, '0')} 回合`;
+    ui['match-title'].textContent = `对阵 · ${opponent.name}`;
+    ui.phase.dataset.phase = state.phase;
+    ui.phase.lastElementChild.textContent = phaseLabel[state.phase];
+    ui['board-banner'].hidden = !outcome;
+    if (outcome) {
+      const rank = game.standings(state).findIndex(player => player.id === 0) + 1;
+      ui['board-banner'].innerHTML = `<span aria-hidden="true">${outcome === 'win' ? '♛' : '◇'}</span><strong>${outcome === 'win' ? '登顶雾境' : '对局结束'}</strong><small>第 ${rank} 名 · ${state.wins} 胜 ${state.losses} 负</small>`;
     }
+    renderSlots();
   }
-  if(combat.result) {
-    const result=combat.result;
-    settle(state,result);
-    addLog(result.won?`第 ${state.round} 轮获胜！`:`第 ${state.round} 轮战败，生命 −${result.damage}。`,result.won?'positive':'negative');
-    for(const message of last().otherResults) addLog(message);
-    note('战斗已结算'); save(); render();
-    requestAnimationFrame(()=>$('result').querySelector('button')?.focus());
-    return;
+
+  function renderStandings() {
+    const standings = game.standings(state);
+    ui['alive-count'].textContent = `${standings.filter(player => player.health > 0).length} / ${standings.length} 存活`;
+    ui.players.innerHTML = standings.map((player, index) => {
+      const info = player.id ? rivals[player.id - 1] : { name: '你', icon: '♞', color: '#e4bd83', style: '玩家' };
+      const current = player.id === state.opponent;
+      return `<li><button type="button" class="player-row ${player.id ? '' : 'you'} ${current ? 'current' : ''} ${player.health ? '' : 'eliminated'}" data-player="${player.id}" style="--crest:${info.color}">
+        <span class="rank">${index + 1}</span><span class="crest" aria-hidden="true">${info.icon}</span><span class="player-name"><strong>${info.name}</strong><small>${player.health ? current ? '本轮对手' : `Lv.${player.level}` : '已淘汰'}</small></span><span class="player-hp" aria-label="生命 ${player.health}">♡ ${player.health}</span>
+      </button></li>`;
+    }).join('');
   }
-  renderBoard();
-  if(updated) renderLog();
-  if(inspected) renderInspect();
-  timer=setTimeout(tick,510/speed);
-}
-function restart() {
-  clearTimeout(timer); combat=null; selected=null; inspected=null;
-  state=createGame(); logs=[{message:'八人淘汰赛已开始。'}];
-  note('购买棋子后，将其从备战席部署到己方半场。');
-  save(); render();
-}
-function action() {
-  if (inBattle()) return;
-  if (state.phase==='result') {
-    if(final()) {restart();return;}
-    if(advance(state)) {
-      combat=null; inspected=null;
-      addLog(`第 ${state.round} 轮 · 对阵 ${state.bots.find(bot=>bot.id===state.opponent).name}。`);
-      note('已到账回合收入。调整阵容后迎战。'); save(); render(); $('action').focus();
+
+  function renderReport() {
+    const { phase, result } = state;
+    const outcome = game.outcome(state);
+    if (phase === 'prepare') {
+      const opponent = game.opponent(state);
+      ui.report.innerHTML = `<p>对手已上阵 <b>${game.allies(opponent).length}</b> 枚棋子。布阵完毕即可开战。</p>`;
+    } else if (phase === 'combat') {
+      ui.report.innerHTML = '<p id="combat-event">棋子正在接近敌阵。</p>';
+    } else {
+      const verdict = result.win ? `胜利 · 对手 −${result.dealtHealth} 生命` : `战败 · −${result.lostHealth} 生命`;
+      ui.report.innerHTML = `<p class="${result.win ? 'won' : 'lost'}"><b>${result.timeout ? '超时判定 · ' : ''}${verdict}</b><br>获得 ${result.income} 金币${result.interest ? `，含 ${result.interest} 利息` : ''}。</p>`;
     }
-  } else if (field(state).length) {
-    selected=null; inspected=null; combat=begin(state);
-    addLog(`第 ${state.round} 轮 · 开战`);
-    note('战斗已开始，棋子会自动移动、攻击和施放技能。'); render();
-    timer=setTimeout(tick,510/speed);
+    const label = outcome ? '再来一局' : phase === 'prepare' ? '开始战斗' : phase === 'combat' ? '跳过演出' : '下一回合';
+    ui.battle.innerHTML = `<span aria-hidden="true">${phase === 'prepare' ? '⚔' : phase === 'combat' ? '»' : '◈'}</span> ${label}`;
+    ui.speed.textContent = `${speeds[speedIndex]}×`;
   }
-}
-$('autoArrange').onclick=()=>{
-  if ($('autoArrange').disabled) return;
-  if (autoArrange(state)) {
-    selected=null;
-    inspected=null;
-    note('已按本轮对手的模拟结果调整站位。');
+
+  function renderShop() {
+    const prepare = state.phase === 'prepare';
+    ui.odds.innerHTML = `<span>Lv.${state.level} 概率</span> ${rules.shopOdds[state.level].map((odd, index) => `<b class="tier-${index + 1}">${odd}%</b>`).join('')}`;
+    ui.shop.innerHTML = state.shop.map((id, index) => {
+      const unit = units[id];
+      if (!unit) return '<div class="shop-empty"><span aria-hidden="true">◇</span><span>已招募</span></div>';
+      const canAfford = state.gold >= unit.cost;
+      const tags = [traits[unit.faction], traits[unit.role]].map(trait => `<span style="--tag:${trait.color}">${trait.icon} ${trait.name}</span>`).join('');
+      return `<button type="button" class="shop-card tier-${unit.cost}" data-buy="${index}" title="${unit.skill} · ${unit.description}" ${!prepare || !canAfford ? 'disabled' : ''}>
+        <span class="card-art">${portrait(unit)}</span><span class="card-cost">◉ ${unit.cost}</span>
+        <span class="card-name">${unit.name}</span><span class="card-tags">${tags}</span>
+      </button>`;
+    }).join('');
+    ui.lock.disabled = !prepare;
+    ui.lock.setAttribute('aria-pressed', state.locked);
+    ui.lock.textContent = state.locked ? '◆ 已锁定' : '◇ 锁定';
+    ui.refresh.disabled = !prepare || state.gold < rules.refreshCost;
+    ui.train.disabled = !prepare || state.gold < rules.xpCost || state.level === rules.maxLevel;
+  }
+
+  function render() {
+    renderStats();
+    renderTraits();
+    renderInspector();
+    renderArena();
+    renderStandings();
+    renderReport();
+    renderShop();
+  }
+
+  function selectSlot(position) {
+    const { zone, index } = position;
+    if (zone === 'board' && index < game.cell(0, rules.firstPlayerRow)) {
+      selection = null;
+      inspected = game.lineup(game.opponent(state), true).find(piece => game.cell(piece.x, piece.y) === index);
+    } else if (state.phase !== 'prepare') {
+      inspected = state[zone][index];
+    } else if (samePosition(selection, position)) {
+      selection = null;
+      inspected = null;
+    } else if (selection) {
+      const result = game.move(state, selection, position);
+      if (!result.ok) return notice(result.message);
+      selection = position;
+      save();
+      renderTraits();
+    } else if (state[zone][index]) {
+      selection = position;
+      inspected = null;
+    }
+    renderSlots();
+    renderInspector();
+    const focused = document.querySelector(`[data-zone="${zone}"][data-index="${index}"]`);
+    if (focused instanceof HTMLButtonElement) focused.focus({ preventScroll: true });
+  }
+
+  function runAction(result, clearSelection = false) {
+    notice(result.message);
+    if (!result.ok) return;
+    if (clearSelection || (selection && !state[selection.zone][selection.index])) selection = null;
     save();
     render();
-  } else {
-    note('本轮试算没有找到比当前更好的站位。');
   }
-};
-$('action').onclick=action;
-$('result').onclick=event=>{if(event.target.closest('[data-continue]'))action();};
-$('speed').onclick=()=>{speed=speed===1?2:speed===2?4:1;renderRound();};
-const codexUnits = UNITS.map((def,type)=>({def,type})).sort((a,b)=>a.def.cost-b.def.cost);
-for (const [id,groups] of [['codexFaction',FACTIONS],['codexRole',ROLES]]) {
-  for (const [key,{name}] of Object.entries(groups)) $(id).add(new Option(name,key));
-  $(id).addEventListener('change',renderCodex);
-}
-function renderCodex() {
-  const faction=$('codexFaction').value;
-  const role=$('codexRole').value;
-  const units=codexUnits.filter(({def})=>(!faction || def.faction===faction) && (!role || def.role===role));
-  $('codexCount').textContent=`${units.length} / ${UNITS.length} 枚`;
-  html('codexGrid',units.map(({def,type})=>`
-    <article class="codex-card" style="--rarity:${palette[def.cost]}">
-      <div class="codex-art sprite" style="${art(type)}">
-        <h3>${def.name}</h3><span class="price">◉ ${def.cost} 金币</span>
-      </div>
-      <div class="codex-copy">
-        <div class="inspect-tags">
-          <span style="--t:${FACTIONS[def.faction].color}">${FACTIONS[def.faction].name}</span>
-          <span style="--t:${ROLES[def.role].color}">${ROLES[def.role].name}</span>
-        </div>
-        <div class="inspect-stats" aria-label="一星基础属性"><span>生命 ${def.hp}</span><span>攻击 ${def.atk}</span><span>射程 ${def.range} 格</span></div>
-        <p><strong>${def.skill}</strong><br>${def.description}</p>
-      </div>
-    </article>`).join('') || '<p>没有符合条件的棋子。</p>');
-}
-$('codexButton').onclick=()=>{
-  renderCodex();
-  $('unitCodex').showModal();
-};
-$('help').onclick=()=>$('guide').showModal();
-$('reset').onclick=()=>$('restartDialog').showModal();
-$('confirmReset').onclick=()=>{$('restartDialog').close();restart();};
-for(const button of document.querySelectorAll('[data-close]')) button.onclick=()=>button.closest('dialog').close();
-document.addEventListener('keydown',event=>{
-  if(event.repeat || document.querySelector('dialog[open]') || event.ctrlKey || event.altKey || event.metaKey) return;
-  const key=event.key.toLowerCase();
-  if(key==='r') $('reroll').click();
-  if(key==='e') $('xp').click();
-  if(key===' ' && !event.target.closest('button')) {event.preventDefault();action();}
-  if(key==='escape' && selected!==null) {
-    selected=null; inspected=null; renderBoard(); renderBench(); renderInspect(); note('已取消选择');
+
+  function positionFighter(node, piece) {
+    node.style.setProperty('--x', piece.x);
+    node.style.setProperty('--y', piece.y);
   }
-});
-render();
+
+  function playFrame(frame) {
+    const zones = new Set(frame.zones);
+    for (const [index, slot] of Array.from(ui.board.children).entries()) {
+      slot.classList.toggle('hazard', zones.has(index));
+    }
+    const live = new Set();
+    for (const piece of frame.units) {
+      live.add(piece.id);
+      let node = fighterNodes.get(piece.id);
+      if (!node) {
+        node = document.createElement('div');
+        node.className = 'fighter';
+        node.innerHTML = `${token(piece, piece.team === 'enemy')}<span class="fighter-health"><i></i></span><span class="fighter-mana"><i></i></span>`;
+        positionFighter(node, piece);
+        ui.fighters.append(node);
+        fighterNodes.set(piece.id, node);
+      }
+      positionFighter(node, piece);
+      node.querySelector('.fighter-health i').style.width = `${100 * piece.hp / piece.maxHp}%`;
+      node.querySelector('.fighter-mana i').style.width = `${piece.mana}%`;
+      node.classList.toggle('shielded', piece.shield > 0);
+      node.classList.toggle('slowed', piece.slowUntil > frame.time);
+      node.classList.toggle('controlled', piece.frozenUntil > frame.time || piece.silencedUntil > frame.time);
+    }
+    for (const event of frame.events) {
+      const target = fighterNodes.get(event.target);
+      if (event.kind === 'skill') {
+        const log = byId('combat-event');
+        if (log) log.textContent = `「${event.label}」发动！`;
+      } else if (target) {
+        const flash = document.createElement('span');
+        flash.className = `hit-value ${event.magical ? 'magic' : ''} ${event.kind === 'heal' ? 'heal' : ''} ${event.critical ? 'critical' : ''} ${event.kind === 'effect' ? 'effect' : ''}`;
+        const prefix = event.critical ? '暴击 ' : event.kind === 'heal' ? '+' : '';
+        flash.textContent = event.label ?? `${prefix}${event.amount}`;
+        target.append(flash);
+        setTimeout(() => flash.remove(), 450);
+      }
+    }
+    for (const [id, node] of fighterNodes) {
+      if (live.has(id)) continue;
+      fighterNodes.delete(id);
+      node.classList.add('fallen');
+      setTimeout(() => node.remove(), 250);
+    }
+  }
+
+  function finishPlayback() {
+    if (!playback) return;
+    clearTimeout(timer);
+    game.conclude(state, playback.battle);
+    playback = null;
+    fighterNodes.clear();
+    ui.fighters.replaceChildren();
+    save();
+    render();
+  }
+
+  function step() {
+    if (!playback) return;
+    const frame = playback.battle.frames[playback.index++];
+    if (!frame) return finishPlayback();
+    playFrame(frame);
+    const interval = Math.max(24, 105 / speeds[speedIndex]);
+    ui.fighters.style.setProperty('--step', `${interval}ms`);
+    timer = setTimeout(step, interval);
+  }
+
+  function battleAction() {
+    if (state.phase === 'combat') return finishPlayback();
+    if (game.outcome(state)) return restart();
+    if (state.phase === 'result') {
+      game.advance(state);
+      selection = null;
+      inspected = null;
+      save();
+      render();
+      return;
+    }
+    if (!game.allies(state).length) return notice('至少上阵 1 枚棋子才能开战。');
+    save();
+    const battle = game.simulate(state);
+    state.phase = 'combat';
+    selection = null;
+    inspected = null;
+    render();
+    playback = { battle, index: 0 };
+    step();
+  }
+
+  function showDialog(title, content) {
+    ui['modal-title'].textContent = title;
+    ui['modal-content'].innerHTML = content;
+    if (!ui.modal.open) ui.modal.showModal();
+  }
+
+  function showGuide() {
+    showDialog('玩法', `<div class="guide"><p>你和 7 名电脑玩家各有 ${state.startingHealth} 点初始生命。每轮与你配对的对手出现在棋盘上方，其他玩家也会同时交战。最后存活的一方夺冠。</p>
+      <ul><li><b>招募</b> · 点击商品购买棋子，棋子进入备战席。凑齐 3 枚同星同名棋子会自动升星，最高 3 星。</li>
+      <li><b>布阵</b> · 点选棋子后选落点，或直接拖动。近战适合前排，远程适合后排。种族和职业羁绊各自按上阵的不同棋子计数，取已达成的最高档。</li>
+      <li><b>升级</b> · 每轮获得 2 经验。花 4 金币买 4 经验，提高上阵上限和高费棋子的招募概率。${rules.maxLevel} 级时最多上阵 ${rules.maxLevel} 枚棋子。</li>
+      <li><b>理财</b> · 每轮基础收入 5 金币，获胜多 1 金币。每攒 10 金币多 1 利息，最多 3 利息。锁定可把当前商品留到下一轮。</li>
+      <li><b>战斗</b> · 棋子自行移动、攻击并积攒能量施法。超时时比较双方存活棋子的总生命与护盾。战败扣除玩家生命，降到 0 即出局。</li></ul></div>`);
+  }
+
+  function showCodex() {
+    const groups = ['种族', '职业'].map(kind => {
+      const links = Object.entries(traits).filter(([, trait]) => trait.kind === kind).map(([id, trait]) =>
+        `<button type="button" class="quiet" data-trait="${id}" style="--trait:${trait.color}"><span>${trait.icon}</span> ${trait.name}</button>`
+      ).join('');
+      return `<div><h3>${kind}羁绊</h3><div class="codex-links">${links}</div></div>`;
+    }).join('');
+    const roster = [1, 2, 3, 4].map(cost => {
+      const list = Object.values(units).filter(unit => unit.cost === cost);
+      const cards = list.map(unit => `<article class="codex-card tier-${unit.cost}">${portrait(unit)}<div><h4>${unit.name}</h4><p>${traits[unit.faction].name} · ${traits[unit.role].name}</p><small>${unit.skill} · ${unit.description}</small></div></article>`).join('');
+      return `<section class="codex-tier tier-${cost}"><h3>${cost} 费 · ${list.length} 枚</h3><div class="codex-grid">${cards}</div></section>`;
+    }).join('');
+    showDialog('棋子与羁绊图鉴', `<div class="codex-traits">${groups}</div>${roster}`);
+  }
+
+  function showTrait(id) {
+    const trait = traits[id];
+    const members = Object.values(units).filter(unit => unit.faction === id || unit.role === id).sort((a, b) => a.cost - b.cost);
+    const tiers = trait.tiers.map(([required, value]) => `<li><b>${required} 枚</b> · ${trait.describe(value)}</li>`).join('');
+    showDialog(trait.name, `<div class="guide"><p>${trait.kind}羁绊 · 共 ${members.length} 种棋子 · 效果适用于该羁绊成员</p>
+      <ul>${tiers}</ul><p>${members.map(unit => `${unit.name}（${unit.cost} 费）`).join('、')}</p>
+      <button type="button" class="quiet" data-action="codex">查看完整图鉴</button></div>`);
+  }
+
+  function showPlayer(id) {
+    const player = id ? state.bots.find(bot => bot.id === id) : state;
+    const lineup = game.allies(player);
+    const active = Object.entries(game.synergy(lineup)).filter(([, value]) => value.level).map(([key, value]) => `${traits[key].name} ${value.count}`);
+    const title = id ? rivals[id - 1].name : '我的阵容';
+    showDialog(title, `<div class="guide"><p>Lv.${player.level} · ${player.health} 生命 · ${player.wins} 胜 ${player.losses} 负</p>
+      <p>羁绊 · ${active.join(' / ') || '暂无激活'}</p><div class="scout-lineup">${lineup.map(piece => `<div>${token(piece, Boolean(id))}<small>${units[piece.type].name}</small></div>`).join('') || '没有上阵棋子'}</div></div>`);
+  }
+
+  function restart() {
+    clearTimeout(timer);
+    playback = null;
+    selection = null;
+    inspected = null;
+    state = game.create();
+    fighterNodes.clear();
+    ui.fighters.replaceChildren();
+    if (ui.modal.open) ui.modal.close();
+    save();
+    render();
+  }
+
+  const actions = {
+    guide: showGuide,
+    codex: showCodex,
+    close: () => ui.modal.close(),
+    restart: () => showDialog('重开对局', '<div class="guide"><p>结束当前对局，并与 7 名电脑玩家开始新的一局。</p><button type="button" class="primary" data-action="confirm-restart">确认重开</button></div>'),
+    'confirm-restart': restart,
+    battle: battleAction,
+    sell: () => runAction(game.sell(state, selection), true),
+    refresh: () => runAction(game.refresh(state)),
+    train: () => runAction(game.train(state)),
+    lock: () => {
+      if (state.phase !== 'prepare') return;
+      state.locked = !state.locked;
+      runAction({ ok: true, message: state.locked ? '剩余商品将保留到下一回合。' : '商店已解锁。' });
+    },
+    speed: () => {
+      speedIndex = (speedIndex + 1) % speeds.length;
+      ui.speed.textContent = `${speeds[speedIndex]}×`;
+    },
+  };
+
+  const slotFrom = node => ({ zone: node.dataset.zone, index: Number(node.dataset.index) });
+  document.addEventListener('click', event => {
+    const node = event.target.closest('button');
+    if (!node || node.disabled) return;
+    const { action, buy, zone, player, trait } = node.dataset;
+    if (action) actions[action]();
+    if (buy !== undefined) runAction(game.buy(state, Number(buy)));
+    if (zone) selectSlot(slotFrom(node));
+    if (player !== undefined) showPlayer(Number(player));
+    if (trait) showTrait(trait);
+  });
+
+  document.addEventListener('dragstart', event => {
+    const node = event.target.closest('[draggable="true"]');
+    if (!node) return;
+    dragged = slotFrom(node);
+    event.dataTransfer.setData('text/plain', state[dragged.zone][dragged.index].id);
+    event.dataTransfer.effectAllowed = 'move';
+  });
+
+  document.addEventListener('dragover', event => {
+    const node = event.target.closest('button[data-zone].ally-cell');
+    if (!dragged || !node || node.disabled) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+  });
+
+  document.addEventListener('drop', event => {
+    const node = event.target.closest('button[data-zone].ally-cell');
+    if (!dragged || !node || node.disabled) return;
+    event.preventDefault();
+    const destination = slotFrom(node);
+    const result = game.move(state, dragged, destination);
+    if (result.ok) selection = destination;
+    dragged = null;
+    runAction(result);
+  });
+
+  document.addEventListener('dragend', () => { dragged = null; });
+  document.addEventListener('keydown', event => {
+    if (ui.modal.open || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.key === 'Escape') {
+      selection = null;
+      inspected = null;
+      renderSlots();
+      renderInspector();
+    }
+    if (event.key === ' ' && !event.target.closest('button')) {
+      event.preventDefault();
+      battleAction();
+    }
+    if (event.key.toLowerCase() === 'd' && !ui.refresh.disabled) actions.refresh();
+    if (event.key.toLowerCase() === 'f' && !ui.train.disabled) actions.train();
+  });
+
+  render();
+})();

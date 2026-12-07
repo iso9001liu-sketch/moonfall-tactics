@@ -2,62 +2,90 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#111022">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="月陨棋局是一款八人自走棋游戏，招募棋子、编排阵容，与七名电脑玩家争夺冠军。">
+  <meta name="theme-color" content="#101318">
   <title>月陨棋局 · Moonfall Tactics</title>
-  <meta name="description" content="与七名电脑玩家展开自走棋淘汰赛，体验六大种族、六大职业与十八种棋子。">
-  <link rel="stylesheet" href="style.css?v=skill-rework">
+  <link rel="stylesheet" href="style.css?v=roster-24">
+  <script type="module" src="app.mjs?v=roster-24"></script>
 </head>
 <body>
   <header class="topbar">
-    <div class="top-inner">
-      <div class="brand"><span class="sigil">☾</span><div><h1>月陨棋局</h1><span>MOONFALL TACTICS</span></div></div>
-      <div class="resources" id="resources"></div>
-      <div class="tools"><button id="codexButton" aria-haspopup="dialog">棋子图鉴</button><button id="help" title="玩法指南" aria-label="玩法指南">?</button><button id="reset" title="重新开局" aria-label="重新开局">↻</button></div>
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"><span>♞</span></div>
+        <div><h1>月陨棋局</h1><p>MOONFALL TACTICS</p></div>
+      </div>
+      <div class="top-stats" id="stats" aria-label="对局状态"></div>
+      <nav class="top-nav" aria-label="游戏菜单">
+        <button type="button" class="quiet" data-action="guide"><span aria-hidden="true">ⓘ</span> 玩法</button>
+        <button type="button" class="quiet" data-action="restart"><span aria-hidden="true">⟲</span> 重开</button>
+      </nav>
     </div>
   </header>
-  <main>
-    <section class="roundbar" aria-label="比赛排行榜">
-      <div class="round-title"><span class="round-icon">◈</span><div><h2 id="roundTitle"></h2><p id="roundSub"></p></div></div>
-      <div id="roundTrack" class="round-track"></div>
-      <div id="phase" class="phase"></div>
-    </section>
-    <div class="game-layout">
-      <div class="playfield">
-        <section class="arena" aria-label="战场">
-          <div class="arena-meta"><span id="enemyLabel"></span><button id="speed" class="quiet" title="切换战斗速度">1× 速度</button></div>
-          <div id="board" class="board"></div>
-          <div class="arena-meta ally-meta"><span>◆ &nbsp;我方阵地</span><span id="population"></span><button id="autoArrange" class="quiet" title="根据本轮对手试算当前上阵棋子的站位">自动布阵</button><button id="action" class="primary"></button></div>
-          <div id="result" class="result" hidden></div>
+
+  <main class="game-shell">
+    <div class="main-grid">
+      <aside class="left-rail">
+        <section class="panel traits-panel" aria-labelledby="traits-title">
+          <div class="panel-head"><h2 id="traits-title"><span class="head-icon" aria-hidden="true">⟐</span> 阵容羁绊</h2><span id="trait-total" class="subtle"></span></div>
+          <div id="traits" class="traits-list"></div>
+          <button type="button" class="text-button" data-action="codex">棋子与羁绊图鉴 <span aria-hidden="true">›</span></button>
         </section>
-        <section class="panel bench-panel" aria-label="备战席"><div class="section-head"><span class="accent-icon">▦</span><h2>备战席</h2><span class="section-note" id="benchCount"></span><span class="bench-hint">拖动棋子，或点击后选择格子</span><button id="sell" class="quiet" disabled>出售</button></div><div id="bench" class="bench"></div></section>
-      </div>
-      <section class="panel shop" aria-label="招募商店">
-        <div class="shop-head"><div class="section-head"><span class="accent-icon">▣</span><div><h2>招募商店</h2><p>同名同星棋子集齐 3 枚自动升星</p></div></div><div class="shop-tools"><button id="reroll" title="快捷键 R">↻ 刷新 <span class="gold">◉ 2</span></button><button id="xp" title="快捷键 E">＋ 经验 <span class="gold">◉ 4</span></button><button id="lock" aria-pressed="false">锁定</button></div></div>
-        <div id="shopCards" class="shop-cards"></div>
+        <section class="panel inspector" id="inspector" aria-label="棋子详情"></section>
+      </aside>
+
+      <section class="arena panel" aria-labelledby="match-title">
+        <div class="arena-header">
+          <div><p class="arena-round" id="round-label"></p><h2 id="match-title"></h2></div>
+          <span class="phase" id="phase"><i></i><span></span></span>
+        </div>
+        <div class="battlefield">
+          <div class="board-label enemy-label"><i></i> 敌方阵地</div>
+          <div class="board-wrap">
+            <div class="board" id="board" role="group" aria-label="八乘八棋盘"></div>
+            <div class="fighters" id="fighters" aria-hidden="true"></div>
+            <div class="board-banner" id="board-banner" hidden></div>
+          </div>
+          <div class="board-label player-label"><i></i> 我方阵地 <b id="board-count"></b></div>
+        </div>
+        <div class="bench-area">
+          <div class="bench-head"><h3>备战席 <span id="bench-count"></span></h3><button type="button" id="sell" class="quiet sell" data-action="sell" disabled>出售棋子</button></div>
+          <div class="bench" id="bench" role="group" aria-label="备战席"></div>
+        </div>
       </section>
-      <aside class="side roster-side">
-        <section class="panel traits-panel"><div class="section-head"><span class="accent-icon">❖</span><h2>阵容羁绊</h2><span id="activeCount" class="section-note"></span></div><div id="traits"></div></section>
-        <section class="panel economy"><div class="section-head"><span class="gold">◉</span><h2>回合经济</h2></div><div id="income"></div></section>
-      </aside>
-      <aside class="side battle-side">
-        <section class="panel journal"><div class="section-head"><span class="accent-icon">☷</span><h2>战斗记录</h2></div><div id="journal" aria-live="polite"></div></section>
-        <section class="panel inspect"><div class="section-head"><span class="accent-icon">✦</span><h2 id="inspectHeading">棋子详情</h2></div><div id="inspect"></div></section>
+
+      <aside class="right-rail">
+        <section class="panel standings" aria-labelledby="standings-title">
+          <div class="panel-head"><h2 id="standings-title"><span class="head-icon" aria-hidden="true">◈</span> 对局排名</h2><span class="subtle" id="alive-count"></span></div>
+          <ol class="players" id="players"></ol>
+        </section>
+        <section class="panel report" aria-labelledby="report-title">
+          <div class="panel-head"><h2 id="report-title"><span class="head-icon" aria-hidden="true">≡</span> 战况</h2><button type="button" id="speed" class="speed quiet" data-action="speed" title="战斗播放速度">1×</button></div>
+          <div id="report" aria-live="polite"></div>
+          <button type="button" class="primary" id="battle" data-action="battle"><span aria-hidden="true">⚔</span> 开始战斗</button>
+        </section>
       </aside>
     </div>
-    <footer><span id="notice" role="status">购买棋子后，将其从备战席部署到己方半场。</span></footer>
+
+    <section class="panel shop" aria-labelledby="shop-title">
+      <div class="shop-head">
+        <div class="shop-title"><h2 id="shop-title"><span class="head-icon" aria-hidden="true">⌂</span> 招募商店</h2><span id="odds" class="subtle" title="对应费用棋子的出现概率"></span></div>
+        <div class="shop-actions">
+          <button type="button" class="quiet" data-action="lock" id="lock" aria-pressed="false" title="保留当前商品到下一关">◇ 锁定</button>
+          <button type="button" class="quiet" data-action="refresh" id="refresh"><span>⟲ 刷新</span> <b>◉ 2</b><kbd>D</kbd></button>
+          <button type="button" class="quiet" data-action="train" id="train"><span>⇧ 经验</span> <b>◉ 4</b><kbd>F</kbd></button>
+        </div>
+      </div>
+      <div class="shop-cards" id="shop"></div>
+    </section>
+    <footer class="footer"><span>点击两格移动或交换，也可拖动棋子</span><span>空格 开战 / 继续 · Esc 取消选择</span></footer>
   </main>
-  <dialog id="unitCodex" aria-labelledby="codexTitle">
-    <div class="dialog-top"><h2 id="codexTitle">棋子图鉴</h2><button data-close aria-label="关闭图鉴">×</button></div>
-    <div class="codex-filters">
-      <label>阵营 <select id="codexFaction"><option value="">全部阵营</option></select></label>
-      <label>职业 <select id="codexRole"><option value="">全部职业</option></select></label>
-      <span id="codexCount" role="status"></span>
-    </div>
-    <div id="codexGrid" class="codex-grid"></div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <dialog id="modal" class="modal" aria-labelledby="modal-title">
+    <div class="modal-head"><h2 id="modal-title"></h2><button type="button" class="quiet" data-action="close" aria-label="关闭">×</button></div>
+    <div id="modal-content"></div>
   </dialog>
-  <dialog id="guide"><div class="dialog-top"><h2>玩法指南</h2><button data-close aria-label="关闭">×</button></div><ol><li>花金币招募棋子，将棋子从备战席拖入下半场。点击棋子再点击格子也可以移动。等级决定部署上限。点击「自动布阵」可根据本轮对手调整已上阵棋子的站位。</li><li>同名同星棋子集齐三枚会自动升星。种族与职业羁绊独立计算；每种棋子只按一个独特类型计数，同名升星不会增加羁绊数量。具体门槛和效果显示在右侧羁绊面板；不同羁绊会在 2、3 或 4 种棋子时激活。</li><li>保存金币赚取利息，每 5 金币多得 1 金币，最多 3。花 4 金币获得 4 经验，回合间也会自然获得 2 经验。</li><li>你和七名电脑玩家的初始生命均为 100。准备好后开始战斗，每轮配对交战；战败扣除生命，且伤害会随回合推进逐渐提高。生命归零即出局，成为最后存活的玩家即可夺冠。</li></ol><p>快捷键：R 刷新 · E 购买经验 · 空格 开战或继续 · Esc 取消选中</p></dialog>
-  <dialog id="restartDialog"><div class="dialog-top"><h2>重新开局</h2><button data-close aria-label="关闭">×</button></div><p>当前进度将被新棋局替换。</p><div class="dialog-actions"><button data-close>继续本局</button><button id="confirmReset" class="primary">重新开局</button></div></dialog>
-  <script type="module" src="app.mjs?v=skill-rework"></script>
 </body>
 </html>
