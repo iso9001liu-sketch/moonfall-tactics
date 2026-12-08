@@ -51,9 +51,12 @@ import './engine.mjs?v=auto-formation';
     return `<span class="portrait" style="--art:url(assets/${unit.sheet}.jpg);--px:${(unit.index % 4) * 100 / 3}%;--py:${Math.floor(unit.index / 4) * 50}%;--ink:${unit.color}" aria-hidden="true">${unit.glyph}</span>`;
   }
 
-  function token(piece, enemy = false) {
+  function token(piece, { enemy = false, labeled = false } = {}) {
     const unit = units[piece.type];
-    return `<span class="token ${enemy ? 'opponent' : 'ally'}">${portrait(unit)}<span class="stars">${'★'.repeat(piece.star)}</span></span>`;
+    const { faction, role } = unit;
+    const caption = labeled ? `<span class="token-caption"><strong class="token-name">${unit.name}</strong>
+      <span class="token-traits"><span style="--trait:${traits[faction].color}">${traits[faction].name}</span><span style="--trait:${traits[role].color}">${traits[role].name}</span></span></span>` : '';
+    return `<span class="token ${enemy ? 'opponent' : 'ally'}${labeled ? ' labeled' : ''}">${portrait(unit)}<span class="stars">${'★'.repeat(piece.star)}</span>${caption}</span>`;
   }
 
   function stat(icon, color, label, value, hint) {
@@ -119,14 +122,16 @@ import './engine.mjs?v=auto-formation';
         const playing = zone === 'board' && animate;
         const slotName = zone === 'bench' ? `备战位 ${index + 1}` : `${rankLetters[col]}${row + 1}`;
         const selected = samePosition(selection, { zone, index });
-        const content = piece && !playing ? token(piece, foe) : zone === 'bench' ? `<span aria-hidden="true">${index + 1}</span>` : '';
+        const content = piece && !playing ? token(piece, { enemy: foe, labeled: true }) : zone === 'bench' ? `<span aria-hidden="true">${index + 1}</span>` : '';
+        const unit = piece && units[piece.type];
+        const label = unit ? `${unit.name}，种族 ${traits[unit.faction].name}，职业 ${traits[unit.role].name}，${piece.star} 星` : '空';
         const side = foe ? 'foe-cell' : 'ally-cell';
         const shade = (row + col) % 2 ? 'shade' : '';
         const classes = [zone === 'board' ? 'square' : 'bench-slot', side, shade, piece && !playing ? 'occupied' : '', selected ? 'selected' : ''].join(' ');
         const interactive = !animate && ((!foe && preparation) || Boolean(piece));
         const open = zone === 'board' && foe && !interactive ? '<div' : '<button type="button"';
         const close = zone === 'board' && foe && !interactive ? '</div>' : '</button>';
-        return `${open} class="${classes}" data-zone="${zone}" data-index="${index}" aria-label="${slotName}${piece ? ` ${units[piece.type].name} ${piece.star}星` : ' 空'}"
+        return `${open} class="${classes}" data-zone="${zone}" data-index="${index}" aria-label="${slotName}，${label}"
           ${!interactive && close === '</button>' ? 'disabled' : ''} ${piece && !foe && preparation ? 'draggable="true"' : ''}>${content}${close}`;
       }).join('');
     }
@@ -290,7 +295,7 @@ import './engine.mjs?v=auto-formation';
       if (!node) {
         node = document.createElement('div');
         node.className = 'fighter';
-        node.innerHTML = `${token(piece, piece.team === 'enemy')}<span class="fighter-health"><i></i></span><span class="fighter-mana"><i></i></span>`;
+        node.innerHTML = `${token(piece, { enemy: piece.team === 'enemy', labeled: true })}<span class="fighter-health"><i></i></span><span class="fighter-mana"><i></i></span>`;
         positionFighter(node, piece);
         ui.fighters.append(node);
         fighterNodes.set(piece.id, node);
@@ -440,7 +445,7 @@ import './engine.mjs?v=auto-formation';
     const active = Object.entries(game.synergy(lineup)).filter(([, value]) => value.level).map(([key, value]) => `${traits[key].name} ${value.count}`);
     const title = id ? rivals[id - 1].name : '我的阵容';
     showDialog(title, `<div class="guide"><p>Lv.${player.level} · ${player.health} 生命 · ${player.wins} 胜 ${player.losses} 负</p>
-      <p>羁绊 · ${active.join(' / ') || '暂无激活'}</p><div class="scout-lineup">${lineup.map(piece => `<div>${token(piece, Boolean(id))}<small>${units[piece.type].name}</small></div>`).join('') || '没有上阵棋子'}</div></div>`);
+      <p>羁绊 · ${active.join(' / ') || '暂无激活'}</p><div class="scout-lineup">${lineup.map(piece => `<div>${token(piece, { enemy: Boolean(id) })}<small>${units[piece.type].name}</small></div>`).join('') || '没有上阵棋子'}</div></div>`);
   }
 
   function restart() {
