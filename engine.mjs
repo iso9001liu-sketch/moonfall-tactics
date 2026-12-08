@@ -571,9 +571,9 @@ globalThis.MistGame = (() => {
     }
   }
 
-  function simulate(left, right = opponent(left), record = true, round = left.round ?? 1) {
+  function simulate(left, right = opponent(left), record = true, round = left.round ?? 1, variation = 0) {
     // Battle rolls are reproducible without advancing either player's shop RNG.
-    const battleRng = { seed: (Math.imul(left.seed ^ round, 0x9e3779b1) ^ right.seed) >>> 0 };
+    const battleRng = { seed: (Math.imul(left.seed ^ round, 0x9e3779b1) ^ right.seed ^ variation) >>> 0 };
     const friendly = lineup(left);
     const enemies = lineup(right, true);
     const playerBonus = synergy(friendly);
@@ -647,7 +647,114 @@ globalThis.MistGame = (() => {
     const win = timeout ? margin > 0 || (margin === 0 && (round + left.id + right.id) % 2 === 0) : players.length > 0;
     const winners = win ? players : opponents;
     const lostHealth = 2 + Math.floor(round / 4) + winners.reduce((sum, unit) => sum + unit.star, 0);
-    return { frames, win, timeout, lostHealth, survivors: winners.length, seconds: elapsed };
+    return { frames, win, timeout, lostHealth, survivors: winners.length, seconds: elapsed, margin };
+  }
+
+  function arrangeFormation(state) {
+    if (state.phase !== 'prepare') return failure('备战阶段才能整理队形。');
+    const deployed = lineup(state);
+    if (!deployed.length) return failure('至少上阵一枚棋子才能整理队形。');
+    let rival = opponent(state);
+    if (!rival) return failure('本轮暂无对手。');
+    if (state.openingDraftPending) {
+      // Reproduce the rival's upcoming purchases without consuming its actual shop or gold.
+      rival = structuredClone(rival);
+      draftBot(rival, state.round);
+    }
+
+    const enemy = lineup(rival, true);
+    const stochastic = synergy(deployed).blade.level > 0 || synergy(enemy).blade.level > 0;
+    const exploratorySeeds = stochastic ? [0, 0x6d2b79f5] : [0];
+    const verificationSeeds = stochastic ? Array.from({ length: 9 }, (_, i) => Math.imul(i, 0x9e3779b1)) : [0];
+    const score = (board, seeds) => {
+      const trial = { ...state, board };
+      const battles = seeds.map(seed => simulate(trial, rival, false, state.round, seed));
+      return {
+        wins: battles.filter(battle => battle.win).length,
+        margin: battles.reduce((sum, battle) => sum + battle.margin, 0),
+        firstWin: battles[0].win,
+      };
+    };
+    const compare = (a, b) => b.wins - a.wins || b.margin - a.margin;
+    const original = score(state.board, verificationSeeds);
+    const trials = verificationSeeds.length;
+    const sameFormation = (tested = 1) => ({
+      ...success('未找到模拟胜率更高的队形，已保留当前站位。'),
+      changed: false, beforeWins: original.wins, afterWins: original.wins, trials, tested,
+    });
+    if (original.wins === trials) return sameFormation();
+
+    const originalSlots = deployed.map(piece => cell(piece.x, piece.y));
+    const evaluated = new Map();
+    const addCandidate = slots => {
+      const key = slots.join(',');
+      if (evaluated.has(key)) return;
+      const board = Array(state.board.length).fill(null);
+      slots.forEach((slot, i) => { board[slot] = state.board[originalSlots[i]]; });
+      evaluated.set(key, { slots, board, ...score(board, exploratorySeeds) });
+    };
+    addCandidate(originalSlots);
+    addCandidate(deployed.map(piece => cell(rules.size - 1 - piece.x, piece.y)));
+
+    const columns = Array.from({ length: rules.size }, (_, i) => i);
+    const enemyCenter = enemy.length ? Math.round(enemy.reduce((sum, piece) => sum + piece.x, 0) / enemy.length) : 3;
+    const order = deployed.map((_, i) => i).sort((a, b) => {
+      const left = units[deployed[a].type];
+      const right = units[deployed[b].type];
+      return left.range - right.range || right.hp * deployed[b].star - left.hp * deployed[a].star;
+    });
+    for (const center of new Set([0, 2, enemyCenter, 5, rules.size - 1])) {
+      const closest = [...columns].sort((a, b) => Math.abs(a - center) - Math.abs(b - center));
+      const spaced = [...closest].sort((a, b) => Math.abs(a - center) % 2 - Math.abs(b - center) % 2);
+      for (const lanes of [closest, spaced]) {
+        for (const backRow of [rules.firstPlayerRow + 1, rules.size - 1]) {
+          const slots = [];
+          const used = [0, 0];
+          for (const i of order) {
+            const ranged = Number(units[deployed[i].type].range > 1);
+            slots[i] = cell(lanes[used[ranged]++], ranged ? backRow : rules.firstPlayerRow);
+          }
+          addCandidate(slots);
+        }
+      }
+    }
+
+    const leaders = [...evaluated.values()].sort(compare).slice(0, 2);
+    for (const { slots } of leaders) {
+      const occupied = new Set(slots);
+      for (const [i, position] of slots.entries()) {
+        const x = position % rules.size;
+        const y = Math.floor(position / rules.size);
+        for (const [dx, dy] of directions.slice(0, 4)) {
+          const nextX = x + dx;
+          const nextY = y + dy;
+          if (nextX < 0 || nextX >= rules.size || nextY < rules.firstPlayerRow || nextY >= rules.size) continue;
+          const destination = cell(nextX, nextY);
+          if (occupied.has(destination)) continue;
+          const candidate = [...slots];
+          candidate[i] = destination;
+          addCandidate(candidate);
+        }
+        for (let j = i + 1; j < slots.length; j++) {
+          const candidate = [...slots];
+          [candidate[i], candidate[j]] = [candidate[j], candidate[i]];
+          addCandidate(candidate);
+        }
+      }
+    }
+
+    const finalists = [...evaluated.values()].sort(compare).slice(0, 8);
+    const best = finalists.map(candidate => stochastic
+      ? { ...candidate, ...score(candidate.board, verificationSeeds) } : candidate)
+      .filter(candidate => candidate.wins > original.wins && (!original.firstWin || candidate.firstWin))
+      .sort(compare)[0];
+    if (!best) return sameFormation(evaluated.size);
+
+    state.board = best.board;
+    const message = stochastic
+      ? `已整理队形。本轮模拟胜局由 ${original.wins}/${trials} 提升至 ${best.wins}/${trials}。`
+      : '已整理队形。本轮推演结果由负转胜。';
+    return { ...success(message), changed: true, beforeWins: original.wins, afterWins: best.wins, trials, tested: evaluated.size };
   }
 
   function beginBattle(state) {
@@ -722,5 +829,5 @@ globalThis.MistGame = (() => {
     return true;
   }
 
-  return { create, allies, cell, buy, train, refresh, move, sell, sellValue, synergy, lineup, opponent, standings, simulate, beginBattle, conclude, interest, outcome, advance, tick };
+  return { create, allies, cell, buy, train, refresh, move, sell, sellValue, synergy, lineup, opponent, standings, simulate, arrangeFormation, beginBattle, conclude, interest, outcome, advance, tick };
 })();

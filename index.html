@@ -6,8 +6,8 @@
   <meta name="description" content="月陨棋局是一款八人自走棋游戏，招募棋子、编排阵容，与七名电脑玩家争夺冠军。">
   <meta name="theme-color" content="#101318">
   <title>月陨棋局 · Moonfall Tactics</title>
-  <link rel="stylesheet" href="style.css?v=square-board">
-  <script type="module" src="app.mjs?v=shop-progression"></script>
+  <link rel="stylesheet" href="style.css?v=auto-formation">
+  <script type="module" src="app.mjs?v=auto-formation"></script>
 </head>
 <body>
   <header class="topbar">
@@ -50,7 +50,13 @@
           <div class="board-label player-label"><i></i> 我方阵地 <b id="board-count"></b></div>
         </div>
         <div class="bench-area">
-          <div class="bench-head"><h3>备战席 <span id="bench-count"></span></h3><button type="button" id="sell" class="quiet sell" data-action="sell" disabled>出售棋子</button></div>
+          <div class="bench-head">
+            <h3>备战席 <span id="bench-count"></span></h3>
+            <div class="bench-actions">
+              <button type="button" id="arrange" class="quiet arrange" data-action="arrange" title="按本轮对手推演站位，仅移动已上阵的棋子" disabled>一键整理</button>
+              <button type="button" id="sell" class="quiet sell" data-action="sell" disabled>出售棋子</button>
+            </div>
+          </div>
           <div class="bench" id="bench" role="group" aria-label="备战席"></div>
         </div>
       </section>

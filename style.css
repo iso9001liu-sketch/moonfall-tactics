@@ -142,7 +142,9 @@ button.square:focus-visible, .bench-slot:focus-visible { outline-offset: -2px; }
 .bench-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .bench-head h3 { font-size: 13px; }
 .bench-head h3 span { color: var(--muted); margin-left: 5px; font-size: 11px; font-weight: 400; }
-.sell { padding: 3px 7px; font-size: 11px; }
+.bench-actions { display: flex; gap: 5px; }
+.sell, .arrange { padding: 3px 7px; font-size: 11px; }
+.arrange { color: var(--teal); }
 .bench { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
 .bench-slot { aspect-ratio: 1; border: 1px solid #3b454a; border-radius: 2px; background: #222c32; font-size: 10px; }
 .bench-slot.occupied { background: #283539; }

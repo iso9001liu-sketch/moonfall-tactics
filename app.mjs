@@ -1,4 +1,4 @@
-import './engine.mjs?v=shop-progression';
+import './engine.mjs?v=auto-formation';
 
 (() => {
   const { traits, units, rivals, rules } = MistData;
@@ -7,7 +7,7 @@ import './engine.mjs?v=shop-progression';
   const saveKey = 'mistbound-match-v2';
   const ui = Object.fromEntries([
     'stats', 'traits', 'trait-total', 'inspector', 'round-label', 'match-title', 'phase', 'board', 'fighters', 'board-banner',
-    'board-count', 'bench-count', 'bench', 'sell', 'alive-count', 'players', 'report', 'battle', 'speed', 'shop', 'odds',
+    'board-count', 'bench-count', 'bench', 'arrange', 'sell', 'alive-count', 'players', 'report', 'battle', 'speed', 'shop', 'odds',
     'lock', 'refresh', 'train', 'toast', 'modal', 'modal-title', 'modal-content',
   ].map(id => [id, byId(id)]));
   const speeds = [1, 2, 4];
@@ -20,6 +20,7 @@ import './engine.mjs?v=shop-progression';
   let playback = null;
   let timer = null;
   let toastTimer = null;
+  let arranging = false;
   const fighterNodes = new Map();
   const codexFilter = { faction: null, role: null };
 
@@ -129,8 +130,11 @@ import './engine.mjs?v=shop-progression';
           ${!interactive && close === '</button>' ? 'disabled' : ''} ${piece && !foe && preparation ? 'draggable="true"' : ''}>${content}${close}`;
       }).join('');
     }
-    ui['board-count'].textContent = `${game.allies(state).length} / ${state.level}`;
+    const deployed = game.allies(state).length;
+    ui['board-count'].textContent = `${deployed} / ${state.level}`;
     ui['bench-count'].textContent = `${state.bench.filter(Boolean).length} / ${rules.benchSize}`;
+    ui.arrange.disabled = arranging || !preparation || !deployed;
+    ui.arrange.textContent = arranging ? '推演中…' : '一键整理';
     const sellable = preparation && selection ? state[selection.zone][selection.index] : null;
     ui.sell.disabled = !sellable;
     ui.sell.textContent = sellable ? `出售 · ◉ ${game.sellValue(sellable)}` : '出售棋子';
@@ -247,6 +251,28 @@ import './engine.mjs?v=shop-progression';
     render();
   }
 
+  function arrangeAction() {
+    const match = state;
+    arranging = true;
+    ui.arrange.disabled = true;
+    ui.arrange.textContent = '推演中…';
+    requestAnimationFrame(() => setTimeout(() => {
+      arranging = false;
+      if (state !== match || state.phase !== 'prepare') {
+        renderSlots();
+        return;
+      }
+      const result = game.arrangeFormation(state);
+      if (result.changed) {
+        inspected = null;
+        runAction(result, true);
+      } else {
+        renderSlots();
+        notice(result.message);
+      }
+    }, 0));
+  }
+
   function positionFighter(node, piece) {
     node.style.setProperty('--x', piece.x);
     node.style.setProperty('--y', piece.y);
@@ -349,7 +375,7 @@ import './engine.mjs?v=shop-progression';
   function showGuide() {
     showDialog('玩法', `<div class="guide"><p>你和 7 名电脑玩家各有 ${state.startingHealth} 点初始生命。每轮与你配对的对手出现在棋盘上方，其他玩家也会同时交战。最后存活的一方夺冠。</p>
       <ul><li><b>招募</b> · 每人开局随机获发两枚不同的 1 费棋子。商店从 3 级只出 1 费开始，4、5、6 级分别解锁 2、3、4 费。当前等级决定新商品的概率。凑齐 3 枚同星同名棋子会自动升星，最高 3 星。</li>
-      <li><b>布阵</b> · 点选棋子后选落点，或直接拖动。近战适合前排，远程适合后排。种族和职业羁绊各自按上阵的不同棋子计数，取已达成的最高档。</li>
+      <li><b>布阵</b> · 点选棋子后选落点，或直接拖动。点击「一键整理」可按本轮对手推演站位。种族和职业羁绊各自按上阵的不同棋子计数，取已达成的最高档。</li>
       <li><b>升级</b> · 每轮获得 2 经验。花 4 金币买 4 经验，提高上阵上限和高费棋子的招募概率。${rules.maxLevel} 级时最多上阵 ${rules.maxLevel} 枚棋子。</li>
       <li><b>理财</b> · 每轮基础收入 5 金币，获胜多 1 金币。每攒 10 金币多 1 利息，最多 3 利息。锁定可把当前商品留到下一轮。选中己方棋子即可看到出售价格。</li>
       <li><b>战斗</b> · 棋子自行移动、攻击并积攒能量施法。超时时比较双方存活棋子的总生命与护盾。战败扣除玩家生命，降到 0 即出局。</li></ul></div>`);
@@ -437,6 +463,7 @@ import './engine.mjs?v=shop-progression';
     restart: () => showDialog('重开对局', '<div class="guide"><p>结束当前对局，并与 7 名电脑玩家开始新的一局。</p><button type="button" class="primary" data-action="confirm-restart">确认重开</button></div>'),
     'confirm-restart': restart,
     battle: battleAction,
+    arrange: arrangeAction,
     sell: () => runAction(game.sell(state, selection), true),
     refresh: () => runAction(game.refresh(state)),
     train: () => runAction(game.train(state)),
