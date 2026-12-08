@@ -1,4 +1,4 @@
-import './data.js?v=roster-24';
+import './data.js?v=shop-progression';
 
 /* 招募和战斗规则。该文件不依赖 DOM，可在 Node 中直接运行。 */
 globalThis.MistGame = (() => {
@@ -31,32 +31,33 @@ globalThis.MistGame = (() => {
     return { id: state.nextId++, type, star: 1 };
   }
 
-  function createPlayer(id, seed, front, back) {
+  function createPlayer(id, seed) {
     const player = {
       id, seed: seed >>> 0, nextId: 1, phase: 'prepare',
       health: rules.startingHealth, gold: rules.startingGold, level: rules.startingLevel, xp: 0,
       board: Array(rules.size ** 2).fill(null), bench: Array(rules.benchSize).fill(null),
       shop: [], locked: false, wins: 0, losses: 0, eliminatedRound: 0, lastHealth: 0,
     };
-    player.board[cell(3, 4)] = makePiece(player, front);
-    player.board[cell(4, 6)] = makePiece(player, back);
+    const pool = [...tiers[0]];
+    for (const column of [3, 4]) {
+      const [unit] = pool.splice(Math.floor(random(player) * pool.length), 1);
+      const row = rules.firstPlayerRow + (unit.range === 1 ? 0 : 2);
+      player.board[cell(column, row)] = makePiece(player, unit.id);
+    }
+    rollShop(player);
     return player;
   }
 
-  function create(seed = Date.now()) {
-    const state = createPlayer(0, seed, 'warden', 'ranger');
-    state.shop = ['warden', 'ranger', 'ashmed', 'mistbow', 'stoneguard'];
+  function create(seed = Math.floor(Math.random() * 4294967296)) {
+    const state = createPlayer(0, seed);
     state.version = 2;
     state.startingHealth = rules.startingHealth;
     state.round = 1;
     state.history = [];
     state.result = null;
-    state.bots = rivals.map(bot => {
-      const player = createPlayer(bot.id, seed + bot.id * 7919, bot.front, bot.back);
-      rollShop(player);
-      return player;
-    });
-    prepareRound(state);
+    state.bots = rivals.map(bot => createPlayer(bot.id, seed + bot.id * 7919));
+    state.openingDraftPending = true;
+    pairRound(state);
     return state;
   }
 
@@ -139,12 +140,16 @@ globalThis.MistGame = (() => {
     return success('');
   }
 
+  function sellValue(piece) {
+    return rules.sellPrices[units[piece.type].cost][piece.star - 1];
+  }
+
   function sell(state, position) {
     if (state.phase !== 'prepare' || !position || !validSlot(state, position)) return failure('请先选中己方棋子。');
     const piece = state[position.zone][position.index];
     if (!piece) return failure('请先选中己方棋子。');
     const unit = units[piece.type];
-    const value = unit.cost * (3 ** (piece.star - 1));
+    const value = sellValue(piece);
     state.gold += value;
     state[position.zone][position.index] = null;
     return success(`已出售${unit.name}，获得 ${value} 金币。`);
@@ -212,21 +217,20 @@ globalThis.MistGame = (() => {
     // Keep the most promising copies when a newly recruited army has more than eight reserves.
     while (pieces.length > rules.benchSize) {
       const discard = pieces.pop();
-      bot.gold += units[discard.type].cost * 3 ** (discard.star - 1);
+      bot.gold += sellValue(discard);
     }
     if (pieces.length === rules.benchSize) {
       const counts = new Map();
       for (const piece of [...pieces, ...picked]) counts.set(piece.type, (counts.get(piece.type) ?? 0) + 1);
       pieces.sort((a, b) => (counts.get(b.type) + 3 * b.star + affinity(units[b.type])) - (counts.get(a.type) + 3 * a.star + affinity(units[a.type])));
       const discard = pieces.pop();
-      bot.gold += units[discard.type].cost * 3 ** (discard.star - 1);
+      bot.gold += sellValue(discard);
     }
     bot.bench = Array.from({ length: rules.benchSize }, (_, index) => pieces[index] ?? null);
   }
 
-  function prepareRound(state) {
+  function pairRound(state) {
     const bots = state.bots.filter(bot => bot.health > 0);
-    for (const bot of bots) draftBot(bot, state.round);
     const rotation = (state.round - 1) % bots.length;
     const queue = [...bots.slice(rotation), ...bots.slice(0, rotation)];
     const meetings = id => state.history.filter(record => record.opponent === id).length;
@@ -646,6 +650,17 @@ globalThis.MistGame = (() => {
     return { frames, win, timeout, lostHealth, survivors: winners.length, seconds: elapsed };
   }
 
+  function beginBattle(state) {
+    if (state.phase !== 'prepare' || !allies(state).length) return null;
+    if (state.openingDraftPending) {
+      for (const bot of state.bots) draftBot(bot, state.round);
+      state.openingDraftPending = false;
+    }
+    const battle = simulate(state);
+    state.phase = 'combat';
+    return battle;
+  }
+
   function interest(state) {
     return Math.min(rules.maxInterest, Math.floor(state.gold / rules.interestStep));
   }
@@ -699,10 +714,13 @@ globalThis.MistGame = (() => {
     state.result = null;
     if (!state.locked) rollShop(state);
     state.locked = false;
-    for (const bot of state.bots.filter(bot => bot.health > 0)) rollShop(bot);
-    prepareRound(state);
+    for (const bot of state.bots.filter(bot => bot.health > 0)) {
+      rollShop(bot);
+      draftBot(bot, state.round);
+    }
+    pairRound(state);
     return true;
   }
 
-  return { create, allies, cell, buy, train, refresh, move, sell, synergy, lineup, opponent, standings, simulate, conclude, interest, outcome, advance, tick };
+  return { create, allies, cell, buy, train, refresh, move, sell, sellValue, synergy, lineup, opponent, standings, simulate, beginBattle, conclude, interest, outcome, advance, tick };
 })();

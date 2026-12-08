@@ -79,21 +79,34 @@ globalThis.MistData = (() => {
   }));
 
   const rivals = [
-    ['赤炉', '烬盟', 'ember', 'warden', 'ranger', '✶', '#df9c6e'],
-    ['白霜', '霜雾', 'veil', 'sentinel', 'frost', '❄', '#9bc9e4'],
-    ['荆冠', '森契', 'wild', 'lancer', 'ranger', '✦', '#8fbf8f'],
-    ['逐星', '星渊', 'astral', 'warden', 'shade', '☾', '#c1a4e9'],
-    ['岩塔', '岩裔', 'stone', 'stoneguard', 'stonemed', '⬢', '#d8b87d'],
-    ['夜刃', '迅刃', 'blade', 'smith', 'ranger', '⚔', '#de9da0'],
-    ['青矢', '潮裔', 'tide', 'tideguard', 'tidebow', '≈', '#87c4b2'],
-  ].map(([name, style, preference, front, back, icon, color], index) => ({ id: index + 1, name, style, preference, front, back, icon, color }));
+    ['赤炉', '烬盟', 'ember', '✶', '#df9c6e'],
+    ['白霜', '霜雾', 'veil', '❄', '#9bc9e4'],
+    ['荆冠', '森契', 'wild', '✦', '#8fbf8f'],
+    ['逐星', '星渊', 'astral', '☾', '#c1a4e9'],
+    ['岩塔', '岩裔', 'stone', '⬢', '#d8b87d'],
+    ['夜刃', '迅刃', 'blade', '⚔', '#de9da0'],
+    ['青矢', '潮裔', 'tide', '≈', '#87c4b2'],
+  ].map(([name, style, preference, icon, color], index) => ({ id: index + 1, name, style, preference, icon, color }));
 
   const rules = {
     size: 8, firstPlayerRow: 4, benchSize: 8, startingHealth: 100, startingGold: 8,
     startingLevel: 3, maxLevel: 8, refreshCost: 2, xpCost: 4, purchasedXp: 4,
     baseIncome: 5, winIncome: 1, maxInterest: 3, interestStep: 10, timeLimit: 32,
     xpTargets: { 3: 4, 4: 8, 5: 12, 6: 16, 7: 20 },
-    shopOdds: { 3: [75, 25, 0, 0], 4: [57, 33, 10, 0], 5: [44, 33, 20, 3], 6: [31, 32, 28, 9], 7: [22, 30, 31, 17], 8: [15, 25, 34, 26] },
+    shopOdds: {
+      3: [100, 0, 0, 0],
+      4: [75, 25, 0, 0],
+      5: [55, 35, 10, 0],
+      6: [38, 40, 19, 3],
+      7: [26, 36, 30, 8],
+      8: [18, 30, 36, 16],
+    },
+    sellPrices: {
+      1: [1, 3, 9],
+      2: [2, 5, 15],
+      3: [3, 7, 21],
+      4: [4, 9, 27],
+    },
   };
 
   return { traits, units, rivals, rules, combat };

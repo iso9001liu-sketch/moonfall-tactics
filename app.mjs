@@ -1,4 +1,4 @@
-import './engine.mjs?v=roster-24';
+import './engine.mjs?v=shop-progression';
 
 (() => {
   const { traits, units, rivals, rules } = MistData;
@@ -131,7 +131,9 @@ import './engine.mjs?v=roster-24';
     }
     ui['board-count'].textContent = `${game.allies(state).length} / ${state.level}`;
     ui['bench-count'].textContent = `${state.bench.filter(Boolean).length} / ${rules.benchSize}`;
-    ui.sell.disabled = !preparation || !selection || !state[selection.zone][selection.index];
+    const sellable = preparation && selection ? state[selection.zone][selection.index] : null;
+    ui.sell.disabled = !sellable;
+    ui.sell.textContent = sellable ? `出售 · ◉ ${game.sellValue(sellable)}` : '出售棋子';
   }
 
   function renderArena() {
@@ -167,7 +169,9 @@ import './engine.mjs?v=roster-24';
     const outcome = game.outcome(state);
     if (phase === 'prepare') {
       const opponent = game.opponent(state);
-      ui.report.innerHTML = `<p>对手已上阵 <b>${game.allies(opponent).length}</b> 枚棋子。布阵完毕即可开战。</p>`;
+      ui.report.innerHTML = state.openingDraftPending
+        ? '<p>每人获发两枚随机 1 费棋子。电脑会在开战前完成首轮招募。</p>'
+        : `<p>对手已上阵 <b>${game.allies(opponent).length}</b> 枚棋子。布阵完毕即可开战。</p>`;
     } else if (phase === 'combat') {
       ui.report.innerHTML = '<p id="combat-event">棋子正在接近敌阵。</p>';
     } else {
@@ -181,7 +185,7 @@ import './engine.mjs?v=roster-24';
 
   function renderShop() {
     const prepare = state.phase === 'prepare';
-    ui.odds.innerHTML = `<span>Lv.${state.level} 概率</span> ${rules.shopOdds[state.level].map((odd, index) => `<b class="tier-${index + 1}">${odd}%</b>`).join('')}`;
+    ui.odds.innerHTML = `<span>Lv.${state.level} 概率</span> ${rules.shopOdds[state.level].map((odd, index) => `<b class="tier-${index + 1}" title="${index + 1} 费" aria-label="${index + 1} 费 ${odd}%">${odd}%</b>`).join('')}`;
     ui.shop.innerHTML = state.shop.map((id, index) => {
       const unit = units[id];
       if (!unit) return '<div class="shop-empty"><span aria-hidden="true">◇</span><span>已招募</span></div>';
@@ -326,10 +330,9 @@ import './engine.mjs?v=roster-24';
       render();
       return;
     }
-    if (!game.allies(state).length) return notice('至少上阵 1 枚棋子才能开战。');
     save();
-    const battle = game.simulate(state);
-    state.phase = 'combat';
+    const battle = game.beginBattle(state);
+    if (!battle) return notice('至少上阵 1 枚棋子才能开战。');
     selection = null;
     inspected = null;
     render();
@@ -345,10 +348,10 @@ import './engine.mjs?v=roster-24';
 
   function showGuide() {
     showDialog('玩法', `<div class="guide"><p>你和 7 名电脑玩家各有 ${state.startingHealth} 点初始生命。每轮与你配对的对手出现在棋盘上方，其他玩家也会同时交战。最后存活的一方夺冠。</p>
-      <ul><li><b>招募</b> · 点击商品购买棋子，棋子进入备战席。凑齐 3 枚同星同名棋子会自动升星，最高 3 星。</li>
+      <ul><li><b>招募</b> · 每人开局随机获发两枚不同的 1 费棋子。商店从 3 级只出 1 费开始，4、5、6 级分别解锁 2、3、4 费。当前等级决定新商品的概率。凑齐 3 枚同星同名棋子会自动升星，最高 3 星。</li>
       <li><b>布阵</b> · 点选棋子后选落点，或直接拖动。近战适合前排，远程适合后排。种族和职业羁绊各自按上阵的不同棋子计数，取已达成的最高档。</li>
       <li><b>升级</b> · 每轮获得 2 经验。花 4 金币买 4 经验，提高上阵上限和高费棋子的招募概率。${rules.maxLevel} 级时最多上阵 ${rules.maxLevel} 枚棋子。</li>
-      <li><b>理财</b> · 每轮基础收入 5 金币，获胜多 1 金币。每攒 10 金币多 1 利息，最多 3 利息。锁定可把当前商品留到下一轮。</li>
+      <li><b>理财</b> · 每轮基础收入 5 金币，获胜多 1 金币。每攒 10 金币多 1 利息，最多 3 利息。锁定可把当前商品留到下一轮。选中己方棋子即可看到出售价格。</li>
       <li><b>战斗</b> · 棋子自行移动、攻击并积攒能量施法。超时时比较双方存活棋子的总生命与护盾。战败扣除玩家生命，降到 0 即出局。</li></ul></div>`);
   }
 
