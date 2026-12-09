@@ -1,4 +1,4 @@
-import './engine.mjs?v=auto-formation';
+import './engine.mjs?v=streak-bonus';
 
 (() => {
   const { traits, units, rivals, rules } = MistData;
@@ -173,19 +173,28 @@ import './engine.mjs?v=auto-formation';
     }).join('');
   }
 
+  const streakLabel = streak => `${Math.abs(streak)} ${streak > 0 ? '连胜' : '连败'}`;
+
   function renderReport() {
     const { phase, result } = state;
     const outcome = game.outcome(state);
     if (phase === 'prepare') {
       const opponent = game.opponent(state);
+      const streak = game.streakOf(state);
       ui.report.innerHTML = state.openingDraftPending
         ? '<p>每人获发两枚随机 1 费棋子。电脑会在开战前完成首轮招募。</p>'
-        : `<p>对手已上阵 <b>${game.allies(opponent).length}</b> 枚棋子。布阵完毕即可开战。</p>`;
+        : `<p>对手已上阵 <b>${game.allies(opponent).length}</b> 枚棋子。${Math.abs(streak) >= 2 ? `<br>当前 ${streakLabel(streak)}` : '布阵完毕即可开战。'}</p>`;
     } else if (phase === 'combat') {
       ui.report.innerHTML = '<p id="combat-event">棋子正在接近敌阵。</p>';
     } else {
       const verdict = result.win ? `胜利 · 对手 −${result.dealtHealth} 生命` : `战败 · −${result.lostHealth} 生命`;
-      ui.report.innerHTML = `<p class="${result.win ? 'won' : 'lost'}"><b>${result.timeout ? '超时判定 · ' : ''}${verdict}</b><br>获得 ${result.income} 金币${result.interest ? `，含 ${result.interest} 利息` : ''}。</p>`;
+      const breakdown = [
+        `基础 ${rules.baseIncome}`,
+        result.win ? `胜利 +${rules.winIncome}` : '',
+        result.interest ? `利息 +${result.interest}` : '',
+        result.streakBonus ? `${streakLabel(result.streak)}奖励 +${result.streakBonus}` : '',
+      ].filter(Boolean).join(' · ');
+      ui.report.innerHTML = `<p class="${result.win ? 'won' : 'lost'}"><b>${result.timeout ? '超时判定 · ' : ''}${verdict}</b><br>获得 ${result.income} 金币<br>${breakdown}</p>`;
     }
     const label = outcome ? '再来一局' : phase === 'prepare' ? '开始战斗' : phase === 'combat' ? '跳过演出' : '下一回合';
     ui.battle.innerHTML = `<span aria-hidden="true">${phase === 'prepare' ? '⚔' : phase === 'combat' ? '»' : '◈'}</span> ${label}`;
@@ -378,11 +387,12 @@ import './engine.mjs?v=auto-formation';
   }
 
   function showGuide() {
+    const streakTiers = rules.streakRewards.map(([rounds, gold]) => `${rounds} 场时 +${gold} 金币`).join('、');
     showDialog('玩法', `<div class="guide"><p>你和 7 名电脑玩家各有 ${state.startingHealth} 点初始生命。每轮与你配对的对手出现在棋盘上方，其他玩家也会同时交战。最后存活的一方夺冠。</p>
       <ul><li><b>招募</b> · 每人开局随机获发两枚不同的 1 费棋子。商店从 3 级只出 1 费开始，4、5、6 级分别解锁 2、3、4 费。当前等级决定新商品的概率。凑齐 3 枚同星同名棋子会自动升星，最高 3 星。</li>
       <li><b>布阵</b> · 点选棋子后选落点，或直接拖动。点击「一键整理」可按本轮对手推演站位。种族和职业羁绊各自按上阵的不同棋子计数，取已达成的最高档。</li>
       <li><b>升级</b> · 每轮获得 2 经验。花 4 金币买 4 经验，提高上阵上限和高费棋子的招募概率。${rules.maxLevel} 级时最多上阵 ${rules.maxLevel} 枚棋子。</li>
-      <li><b>理财</b> · 每轮基础收入 5 金币，获胜多 1 金币。每攒 10 金币多 1 利息，最多 3 利息。锁定可把当前商品留到下一轮。选中己方棋子即可看到出售价格。</li>
+      <li><b>理财</b> · 每轮基础收入 ${rules.baseIncome} 金币，获胜多 ${rules.winIncome} 金币。每攒 ${rules.interestStep} 金币多 1 利息，最多 ${rules.maxInterest} 利息。连胜和连败奖励为 ${streakTiers}。每轮取最高档，胜负反转时重新累计。锁定可把当前商品留到下一轮。选中己方棋子即可看到出售价格。</li>
       <li><b>战斗</b> · 棋子自行移动、攻击并积攒能量施法。超时时比较双方存活棋子的总生命与护盾。战败扣除玩家生命，降到 0 即出局。</li></ul></div>`);
   }
 

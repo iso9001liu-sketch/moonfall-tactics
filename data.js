@@ -92,6 +92,7 @@ globalThis.MistData = (() => {
     size: 8, firstPlayerRow: 4, benchSize: 8, startingHealth: 100, startingGold: 8,
     startingLevel: 3, maxLevel: 8, refreshCost: 2, xpCost: 4, purchasedXp: 4,
     baseIncome: 5, winIncome: 1, maxInterest: 3, interestStep: 10, timeLimit: 32,
+    streakRewards: [[2, 1], [4, 2], [6, 3]],
     xpTargets: { 3: 4, 4: 8, 5: 12, 6: 16, 7: 20 },
     shopOdds: {
       3: [100, 0, 0, 0],

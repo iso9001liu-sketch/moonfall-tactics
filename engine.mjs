@@ -1,4 +1,4 @@
-import './data.js?v=shop-progression';
+import './data.js?v=streak-bonus';
 
 /* 招募和战斗规则。该文件不依赖 DOM，可在 Node 中直接运行。 */
 globalThis.MistGame = (() => {
@@ -36,7 +36,7 @@ globalThis.MistGame = (() => {
       id, seed: seed >>> 0, nextId: 1, phase: 'prepare',
       health: rules.startingHealth, gold: rules.startingGold, level: rules.startingLevel, xp: 0,
       board: Array(rules.size ** 2).fill(null), bench: Array(rules.benchSize).fill(null),
-      shop: [], locked: false, wins: 0, losses: 0, eliminatedRound: 0, lastHealth: 0,
+      shop: [], locked: false, wins: 0, losses: 0, streak: 0, eliminatedRound: 0, lastHealth: 0,
     };
     const pool = [...tiers[0]];
     for (const column of [3, 4]) {
@@ -772,18 +772,34 @@ globalThis.MistGame = (() => {
     return Math.min(rules.maxInterest, Math.floor(state.gold / rules.interestStep));
   }
 
+  function streakOf(player) {
+    if (player.streak != null) return player.streak;
+    // Older player saves contain round results. Older computer players only have totals.
+    const history = player.history;
+    if (!history?.length) return 0;
+    const lastWin = history.at(-1).win;
+    let length = 0;
+    for (let i = history.length - 1; i >= 0 && history[i].win === lastWin; i--) length++;
+    return lastWin ? length : -length;
+  }
+
   function settle(player, win, damage, round) {
     const bonus = interest(player);
-    const income = rules.baseIncome + (win ? rules.winIncome : 0) + bonus;
+    const previous = streakOf(player);
+    const direction = win ? 1 : -1;
+    const streak = Math.sign(previous) === direction ? previous + direction : direction;
+    const streakBonus = rules.streakRewards.findLast(([required]) => Math.abs(streak) >= required)?.[1] ?? 0;
+    const income = rules.baseIncome + (win ? rules.winIncome : 0) + bonus + streakBonus;
     const lostHealth = win ? 0 : Math.min(player.health, damage);
     player.lastHealth = player.health;
     player.health -= lostHealth;
     player.gold += income;
+    player.streak = streak;
     if (win) player.wins++;
     else player.losses++;
     if (player.health === 0) player.eliminatedRound = round;
     addXp(player, 2);
-    return { income, interest: bonus, lostHealth };
+    return { income, interest: bonus, streak, streakBonus, lostHealth };
   }
 
   function conclude(state, battle) {
@@ -829,5 +845,5 @@ globalThis.MistGame = (() => {
     return true;
   }
 
-  return { create, allies, cell, buy, train, refresh, move, sell, sellValue, synergy, lineup, opponent, standings, simulate, arrangeFormation, beginBattle, conclude, interest, outcome, advance, tick };
+  return { create, allies, cell, buy, train, refresh, move, sell, sellValue, synergy, lineup, opponent, standings, simulate, arrangeFormation, beginBattle, conclude, interest, streakOf, outcome, advance, tick };
 })();

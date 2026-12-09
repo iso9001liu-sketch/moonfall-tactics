@@ -10,6 +10,8 @@
 
 备战时可点击「一键整理」，按本轮对手对已上阵棋子的站位进行推演。找到模拟胜率更高的队形时会应用新站位。
 
+连胜和连败达到 2、4、6 场时，每轮额外获得 1、2、3 金币，只取已到达的最高档。奖励与单轮胜利奖励、利息叠加。
+
 本地运行时，在仓库根目录执行 `python3 -m http.server 8000`，然后打开 `http://localhost:8000`。游戏使用原生 HTML、CSS 和 JavaScript，无需构建或安装依赖。
 
 玩法结构参考了 [Relic Arena](https://github.com/pinehill99/relic-arena)。
