@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#101318">
   <title>月陨棋局 · Moonfall Tactics</title>
   <link rel="stylesheet" href="style.css?v=compact-combat-meter">
-  <script type="module" src="app.mjs?v=compact-combat-meter"></script>
+  <script type="module" src="app.mjs?v=damage-ranking"></script>
 </head>
 <body>
   <header class="topbar">
@@ -53,7 +53,7 @@
               </div>
             </div>
             <table id="meter-table" class="meter-table" aria-labelledby="meter-title" hidden>
-              <thead><tr><th scope="col">棋子</th><th scope="col" title="实际扣血与护盾吸收的伤害">伤害</th><th scope="col" title="实际回复的生命值">治疗</th></tr></thead>
+              <thead><tr><th scope="col">棋子</th><th scope="col" title="双方各自按伤害从高到低排列，伤害包括实际扣血与护盾吸收量">伤害 <span aria-hidden="true">↓</span></th><th scope="col" title="实际回复的生命值">治疗</th></tr></thead>
               <tbody id="meter-enemy"></tbody>
               <tbody id="meter-player"></tbody>
             </table>

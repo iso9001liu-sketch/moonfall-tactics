@@ -246,7 +246,7 @@ import './engine.mjs?v=combat-meter';
       : `第 ${round} 轮 · ${live ? '实时' : '结算'}`;
     for (const [team, label] of [['enemy', '对手'], ['player', '我方']]) {
       const rows = summary.filter(piece => piece.team === team)
-        .sort((a, b) => a.y - b.y || a.x - b.x || (a.owner ?? 0) - (b.owner ?? 0));
+        .sort((a, b) => b.damage - a.damage || a.y - b.y || a.x - b.x || (a.owner ?? 0) - (b.owner ?? 0));
       const heading = `<tr><th scope="rowgroup" colspan="3" class="meter-team meter-${team}">${label}</th></tr>`;
       const details = rows.map(piece => {
         const owner = wholeMatch && team === 'enemy' ? ` · ${rivals[piece.owner - 1].name}` : '';
