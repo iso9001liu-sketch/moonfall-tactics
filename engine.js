@@ -1,5 +1,3 @@
-import './data.js?v=streak-bonus';
-
 /* 招募和战斗规则。该文件不依赖 DOM，可在 Node 中直接运行。 */
 globalThis.MistGame = (() => {
   const { traits, units, rivals, rules, combat } = MistData;

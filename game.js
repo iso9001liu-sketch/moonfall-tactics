@@ -1,5 +1,3 @@
-import './engine.mjs?v=combat-meter';
-
 (() => {
   const { traits, units, rivals, rules } = MistData;
   const game = MistGame;
