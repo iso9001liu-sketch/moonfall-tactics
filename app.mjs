@@ -7,7 +7,7 @@ import './engine.mjs?v=streak-bonus';
   const saveKey = 'mistbound-match-v2';
   const ui = Object.fromEntries([
     'stats', 'traits', 'trait-total', 'inspector', 'round-label', 'match-title', 'phase', 'board', 'fighters', 'board-banner',
-    'board-count', 'bench-count', 'bench', 'arrange', 'sell', 'alive-count', 'players', 'report', 'battle', 'speed', 'shop', 'odds',
+    'board-count', 'bench-count', 'bench', 'arrange', 'move-piece', 'move-hint', 'sell', 'alive-count', 'players', 'report', 'battle', 'speed', 'shop', 'odds',
     'lock', 'refresh', 'train', 'toast', 'modal', 'modal-title', 'modal-content',
   ].map(id => [id, byId(id)]));
   const speeds = [1, 2, 4];
@@ -15,6 +15,7 @@ import './engine.mjs?v=streak-bonus';
   let state = load();
   let selection = null;
   let inspected = null;
+  let moving = false;
   let dragged = null;
   let speedIndex = 0;
   let playback = null;
@@ -112,6 +113,8 @@ import './engine.mjs?v=streak-bonus';
     const preview = new Map(game.lineup(enemy, true).map(piece => [game.cell(piece.x, piece.y), piece]));
     const preparation = state.phase === 'prepare';
     const animate = state.phase === 'combat';
+    const deployed = game.allies(state).length;
+    const boardFull = selection?.zone === 'bench' && deployed >= state.level;
     for (const [zone, root] of [['board', ui.board], ['bench', ui.bench]]) {
       const slots = state[zone];
       root.innerHTML = slots.map((ownPiece, index) => {
@@ -127,7 +130,8 @@ import './engine.mjs?v=streak-bonus';
         const label = unit ? `${unit.name}，种族 ${traits[unit.faction].name}，职业 ${traits[unit.role].name}，${piece.star} 星` : '空';
         const side = foe ? 'foe-cell' : 'ally-cell';
         const shade = (row + col) % 2 ? 'shade' : '';
-        const classes = [zone === 'board' ? 'square' : 'bench-slot', side, shade, piece && !playing ? 'occupied' : '', selected ? 'selected' : ''].join(' ');
+        const target = moving && !foe && !selected && (zone === 'bench' || ownPiece || !boardFull);
+        const classes = [zone === 'board' ? 'square' : 'bench-slot', side, shade, piece && !playing ? 'occupied' : '', selected ? 'selected' : '', target ? 'move-target' : ''].join(' ');
         const interactive = !animate && ((!foe && preparation) || Boolean(piece));
         const open = zone === 'board' && foe && !interactive ? '<div' : '<button type="button"';
         const close = zone === 'board' && foe && !interactive ? '</div>' : '</button>';
@@ -135,7 +139,6 @@ import './engine.mjs?v=streak-bonus';
           ${!interactive && close === '</button>' ? 'disabled' : ''} ${piece && !foe && preparation ? 'draggable="true"' : ''}>${content}${close}`;
       }).join('');
     }
-    const deployed = game.allies(state).length;
     ui['board-count'].textContent = `${deployed} / ${state.level}`;
     ui['bench-count'].textContent = `${state.bench.filter(Boolean).length} / ${rules.benchSize}`;
     ui.arrange.disabled = arranging || !preparation || !deployed;
@@ -143,6 +146,10 @@ import './engine.mjs?v=streak-bonus';
     const sellable = preparation && selection ? state[selection.zone][selection.index] : null;
     ui.sell.disabled = !sellable;
     ui.sell.textContent = sellable ? `出售 · ◉ ${game.sellValue(sellable)}` : '出售棋子';
+    ui['move-piece'].disabled = arranging || !sellable;
+    ui['move-piece'].setAttribute('aria-pressed', moving);
+    ui['move-piece'].textContent = moving ? '取消移动' : '移动棋子';
+    ui['move-hint'].hidden = !moving;
   }
 
   function renderArena() {
@@ -233,24 +240,23 @@ import './engine.mjs?v=streak-bonus';
 
   function selectSlot(position) {
     const { zone, index } = position;
-    if (zone === 'board' && index < game.cell(0, rules.firstPlayerRow)) {
+    const foe = zone === 'board' && index < game.cell(0, rules.firstPlayerRow);
+    if (foe || state.phase !== 'prepare') {
       selection = null;
-      inspected = game.lineup(game.opponent(state), true).find(piece => game.cell(piece.x, piece.y) === index);
-    } else if (state.phase !== 'prepare') {
-      inspected = state[zone][index];
-    } else if (samePosition(selection, position)) {
-      selection = null;
-      inspected = null;
-    } else if (selection) {
+      inspected = foe
+        ? game.lineup(game.opponent(state), true).find(piece => game.cell(piece.x, piece.y) === index)
+        : state[zone][index];
+    } else if (moving && !samePosition(selection, position)) {
       const result = game.move(state, selection, position);
       if (!result.ok) return notice(result.message);
       selection = position;
       save();
       renderTraits();
-    } else if (state[zone][index]) {
-      selection = position;
+    } else {
+      selection = state[zone][index] ? position : null;
       inspected = null;
     }
+    moving = false;
     renderSlots();
     renderInspector();
     const focused = document.querySelector(`[data-zone="${zone}"][data-index="${index}"]`);
@@ -260,6 +266,7 @@ import './engine.mjs?v=streak-bonus';
   function runAction(result, clearSelection = false) {
     notice(result.message);
     if (!result.ok) return;
+    moving = false;
     if (clearSelection || (selection && !state[selection.zone][selection.index])) selection = null;
     save();
     render();
@@ -267,9 +274,9 @@ import './engine.mjs?v=streak-bonus';
 
   function arrangeAction() {
     const match = state;
+    moving = false;
     arranging = true;
-    ui.arrange.disabled = true;
-    ui.arrange.textContent = '推演中…';
+    renderSlots();
     requestAnimationFrame(() => setTimeout(() => {
       arranging = false;
       if (state !== match || state.phase !== 'prepare') {
@@ -375,12 +382,17 @@ import './engine.mjs?v=streak-bonus';
     if (!battle) return notice('至少上阵 1 枚棋子才能开战。');
     selection = null;
     inspected = null;
+    moving = false;
     render();
     playback = { battle, index: 0 };
     step();
   }
 
   function showDialog(title, content) {
+    if (moving) {
+      moving = false;
+      renderSlots();
+    }
     ui['modal-title'].textContent = title;
     ui['modal-content'].innerHTML = content;
     if (!ui.modal.open) ui.modal.showModal();
@@ -390,7 +402,7 @@ import './engine.mjs?v=streak-bonus';
     const streakTiers = rules.streakRewards.map(([rounds, gold]) => `${rounds} 场时 +${gold} 金币`).join('、');
     showDialog('玩法', `<div class="guide"><p>你和 7 名电脑玩家各有 ${state.startingHealth} 点初始生命。每轮与你配对的对手出现在棋盘上方，其他玩家也会同时交战。最后存活的一方夺冠。</p>
       <ul><li><b>招募</b> · 每人开局随机获发两枚不同的 1 费棋子。商店从 3 级只出 1 费开始，4、5、6 级分别解锁 2、3、4 费。当前等级决定新商品的概率。凑齐 3 枚同星同名棋子会自动升星，最高 3 星。</li>
-      <li><b>布阵</b> · 点选棋子后选落点，或直接拖动。点击「一键整理」可按本轮对手推演站位。种族和职业羁绊各自按上阵的不同棋子计数，取已达成的最高档。</li>
+      <li><b>布阵</b> · 点棋子查看属性。拖动棋子可布阵，也可以先选中棋子，再点「移动棋子」选择目标格。点击「一键整理」可按本轮对手推演站位。种族和职业羁绊各自按上阵的不同棋子计数，取已达成的最高档。</li>
       <li><b>升级</b> · 每轮获得 2 经验。花 4 金币买 4 经验，提高上阵上限和高费棋子的招募概率。${rules.maxLevel} 级时最多上阵 ${rules.maxLevel} 枚棋子。</li>
       <li><b>理财</b> · 每轮基础收入 ${rules.baseIncome} 金币，获胜多 ${rules.winIncome} 金币。每攒 ${rules.interestStep} 金币多 1 利息，最多 ${rules.maxInterest} 利息。连胜和连败奖励为 ${streakTiers}。每轮取最高档，胜负反转时重新累计。锁定可把当前商品留到下一轮。选中己方棋子即可看到出售价格。</li>
       <li><b>战斗</b> · 棋子自行移动、攻击并积攒能量施法。超时时比较双方存活棋子的总生命与护盾。战败扣除玩家生命，降到 0 即出局。</li></ul></div>`);
@@ -463,6 +475,7 @@ import './engine.mjs?v=streak-bonus';
     playback = null;
     selection = null;
     inspected = null;
+    moving = false;
     state = game.create();
     fighterNodes.clear();
     ui.fighters.replaceChildren();
@@ -479,6 +492,10 @@ import './engine.mjs?v=streak-bonus';
     'confirm-restart': restart,
     battle: battleAction,
     arrange: arrangeAction,
+    'move-piece': () => {
+      moving = !moving;
+      renderSlots();
+    },
     sell: () => runAction(game.sell(state, selection), true),
     refresh: () => runAction(game.refresh(state)),
     train: () => runAction(game.train(state)),
@@ -509,8 +526,11 @@ import './engine.mjs?v=streak-bonus';
   document.addEventListener('dragstart', event => {
     const node = event.target.closest('[draggable="true"]');
     if (!node) return;
-    dragged = slotFrom(node);
-    event.dataTransfer.setData('text/plain', state[dragged.zone][dragged.index].id);
+    const from = slotFrom(node);
+    const piece = state[from.zone][from.index];
+    if (!piece || state.phase !== 'prepare') return;
+    dragged = { ...from, id: piece.id };
+    event.dataTransfer.setData('text/plain', piece.id);
     event.dataTransfer.effectAllowed = 'move';
   });
 
@@ -526,18 +546,31 @@ import './engine.mjs?v=streak-bonus';
     if (!dragged || !node || node.disabled) return;
     event.preventDefault();
     const destination = slotFrom(node);
-    const result = game.move(state, dragged, destination);
-    if (result.ok) selection = destination;
+    const from = dragged;
     dragged = null;
+    if (state[from.zone][from.index]?.id !== from.id) return notice('棋子位置已有变化，请重新拖动。');
+    const result = game.move(state, from, destination);
+    if (result.ok) {
+      selection = destination;
+      inspected = null;
+    }
     runAction(result);
   });
 
-  document.addEventListener('dragend', () => { dragged = null; });
+  document.addEventListener('dragend', () => {
+    dragged = null;
+    if (!moving) return;
+    moving = false;
+    renderSlots();
+  });
   document.addEventListener('keydown', event => {
     if (ui.modal.open || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.key === 'Escape') {
-      selection = null;
-      inspected = null;
+      if (!moving) {
+        selection = null;
+        inspected = null;
+      }
+      moving = false;
       renderSlots();
       renderInspector();
     }

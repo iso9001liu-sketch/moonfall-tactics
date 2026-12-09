@@ -6,8 +6,8 @@
   <meta name="description" content="月陨棋局是一款八人自走棋游戏，招募棋子、编排阵容，与七名电脑玩家争夺冠军。">
   <meta name="theme-color" content="#101318">
   <title>月陨棋局 · Moonfall Tactics</title>
-  <link rel="stylesheet" href="style.css?v=unit-labels">
-  <script type="module" src="app.mjs?v=streak-bonus"></script>
+  <link rel="stylesheet" href="style.css?v=inspect-move">
+  <script type="module" src="app.mjs?v=inspect-move"></script>
 </head>
 <body>
   <header class="topbar">
@@ -54,9 +54,11 @@
             <h3>备战席 <span id="bench-count"></span></h3>
             <div class="bench-actions">
               <button type="button" id="arrange" class="quiet arrange" data-action="arrange" title="按本轮对手推演站位，仅移动已上阵的棋子" disabled>一键整理</button>
+              <button type="button" id="move-piece" class="quiet move-piece" data-action="move-piece" aria-pressed="false" disabled>移动棋子</button>
               <button type="button" id="sell" class="quiet sell" data-action="sell" disabled>出售棋子</button>
             </div>
           </div>
+          <p id="move-hint" class="move-hint" role="status" hidden>选择高亮的目标格。空格可移动，已有棋子的格子可换位。</p>
           <div class="bench" id="bench" role="group" aria-label="备战席"></div>
         </div>
       </section>
@@ -85,7 +87,7 @@
       </div>
       <div class="shop-cards" id="shop"></div>
     </section>
-    <footer class="footer"><span>点击两格移动或交换，也可拖动棋子</span><span>空格 开战 / 继续 · Esc 取消选择</span></footer>
+    <footer class="footer"><span>点棋子查看属性 · 拖动或用「移动棋子」布阵</span><span>空格 开战 / 继续 · Esc 取消移动或选择</span></footer>
   </main>
 
   <div id="toast" class="toast" role="status" hidden></div>

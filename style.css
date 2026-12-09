@@ -107,6 +107,7 @@ h1, h2, h3, p { margin: 0; }
 .square.hazard::after { box-shadow: inset 0 0 12px #abd36c8a, inset 0 0 0 1px #b9dc7ac4; }
 button.square:hover:not(:disabled, .selected)::after, .bench-slot:hover:not(:disabled, .selected)::after { box-shadow: inset 0 0 0 2px #d8bb859c, inset 0 0 16px #efd19c31; }
 .square.selected::after, .bench-slot.selected::after { box-shadow: inset 0 0 0 2px #edbf7e, inset 0 0 19px #efd19c5e; }
+.square.move-target::after, .bench-slot.move-target::after { outline: 1px dashed #9cc9c6b3; outline-offset: -3px; }
 button.square:focus-visible, .bench-slot:focus-visible { outline-offset: -2px; }
 .portrait { display: block; width: 100%; aspect-ratio: 1; border-radius: inherit; color: transparent; background: var(--ink) var(--art) var(--px) var(--py) / 400% 300% no-repeat; }
 .token { --team: #a6d5c3; display: block; position: relative; width: 40px; aspect-ratio: 1; pointer-events: none; }
@@ -146,13 +147,15 @@ button.square:focus-visible, .bench-slot:focus-visible { outline-offset: -2px; }
 .board-banner small { color: var(--gold); }
 
 .bench-area { padding: 8px var(--arena-gutter) 13px; border-top: 1px solid #465152; background: #10181fd6; }
-.bench-head, .bench { width: min(100%, var(--board-edge)); margin-inline: auto; }
+.bench-head, .bench, .move-hint { width: min(100%, var(--board-edge)); margin-inline: auto; }
 .bench-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-.bench-head h3 { font-size: 13px; }
+.bench-head h3 { font-size: 13px; white-space: nowrap; }
 .bench-head h3 span { color: var(--muted); margin-left: 5px; font-size: 11px; font-weight: 400; }
-.bench-actions { display: flex; gap: 5px; }
-.sell, .arrange { padding: 3px 7px; font-size: 11px; }
+.bench-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+.sell, .arrange, .move-piece { padding: 3px 7px; font-size: 11px; }
 .arrange { color: var(--teal); }
+.move-piece[aria-pressed="true"] { border-color: #658d88; color: #c4ece5; background: #28433f; }
+.move-hint { margin-bottom: 6px; color: var(--teal); font-size: 12px; }
 .bench { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
 .bench-slot { aspect-ratio: 1; border: 1px solid #3b454a; border-radius: 2px; background: #222c32; font-size: 10px; }
 .bench-slot.occupied { background: #283539; }
