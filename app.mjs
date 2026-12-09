@@ -9,7 +9,7 @@ import './engine.mjs?v=combat-meter';
     'stats', 'traits', 'trait-total', 'inspector', 'round-label', 'match-title', 'phase', 'board', 'fighters', 'board-banner',
     'board-count', 'bench-count', 'bench', 'arrange', 'move-piece', 'move-hint', 'sell', 'alive-count', 'players', 'report', 'battle', 'speed', 'shop', 'odds',
     'lock', 'refresh', 'train', 'toast', 'modal', 'modal-title', 'modal-content',
-    'combat-meter', 'meter-context', 'meter-teams', 'meter-player', 'meter-enemy',
+    'combat-meter', 'meter-context', 'meter-table', 'meter-player', 'meter-enemy',
   ].map(id => [id, byId(id)]));
   const speeds = [1, 2, 4];
   const rankLetters = 'ABCDEFGH';
@@ -236,7 +236,7 @@ import './engine.mjs?v=combat-meter';
     const latest = live ?? state.history.at(-1);
     const wholeMatch = meterScope === 'match';
     const summary = wholeMatch ? game.matchCombatStats(state.history, live) : latest?.stats ?? [];
-    ui['meter-teams'].hidden = !summary.length;
+    ui['meter-table'].hidden = !summary.length;
     if (!summary.length) {
       ui['meter-context'].textContent = '开战后显示统计。';
       return;
@@ -244,15 +244,17 @@ import './engine.mjs?v=combat-meter';
     const round = live ? state.round : state.history.length;
     ui['meter-context'].textContent = wholeMatch ? (live ? '整局累计 · 实时' : '整局累计')
       : `第 ${round} 轮 · ${live ? '实时' : '结算'}`;
-    for (const team of ['player', 'enemy']) {
+    for (const [team, label] of [['enemy', '对手'], ['player', '我方']]) {
       const rows = summary.filter(piece => piece.team === team)
-        .sort((a, b) => (a.owner ?? 0) - (b.owner ?? 0) || a.y - b.y || a.x - b.x);
-      ui[`meter-${team}`].innerHTML = rows.map(piece => {
-        const owner = wholeMatch && team === 'enemy' ? `${rivals[piece.owner - 1].name} · ` : '';
+        .sort((a, b) => a.y - b.y || a.x - b.x || (a.owner ?? 0) - (b.owner ?? 0));
+      const heading = `<tr><th scope="rowgroup" colspan="3" class="meter-team meter-${team}">${label}</th></tr>`;
+      const details = rows.map(piece => {
+        const owner = wholeMatch && team === 'enemy' ? ` · ${rivals[piece.owner - 1].name}` : '';
         const slot = `${rankLetters[piece.x]}${piece.y + 1}`;
-        return `<tr><th scope="row"><span>${units[piece.type].name}</span><small title="星级与开战站位">${owner}${piece.star} 星 · ${slot}</small></th>
+        return `<tr><th scope="row"><span>${units[piece.type].name}</span><small title="星级与开战站位">${piece.star} 星 · ${slot}${owner}</small></th>
           <td class="meter-damage">${piece.damage.toLocaleString('zh-CN')}</td><td class="meter-healing">${piece.healing.toLocaleString('zh-CN')}</td></tr>`;
       }).join('') || '<tr><td colspan="3" class="meter-empty">无参战棋子</td></tr>';
+      ui[`meter-${team}`].innerHTML = heading + details;
     }
   }
 
@@ -261,7 +263,6 @@ import './engine.mjs?v=combat-meter';
     for (const button of ui['combat-meter'].querySelectorAll('[data-meter-scope]')) {
       button.setAttribute('aria-pressed', button.dataset.meterScope === scope);
     }
-    for (const scroller of ui['combat-meter'].querySelectorAll('.meter-scroll')) scroller.scrollTop = 0;
     renderCombatMeter();
   }
 
