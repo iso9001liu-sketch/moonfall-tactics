@@ -1,4 +1,4 @@
-import './engine.mjs?v=streak-bonus';
+import './engine.mjs?v=combat-meter';
 
 (() => {
   const { traits, units, rivals, rules } = MistData;
@@ -9,6 +9,7 @@ import './engine.mjs?v=streak-bonus';
     'stats', 'traits', 'trait-total', 'inspector', 'round-label', 'match-title', 'phase', 'board', 'fighters', 'board-banner',
     'board-count', 'bench-count', 'bench', 'arrange', 'move-piece', 'move-hint', 'sell', 'alive-count', 'players', 'report', 'battle', 'speed', 'shop', 'odds',
     'lock', 'refresh', 'train', 'toast', 'modal', 'modal-title', 'modal-content',
+    'combat-meter', 'meter-context', 'meter-teams', 'meter-player', 'meter-enemy',
   ].map(id => [id, byId(id)]));
   const speeds = [1, 2, 4];
   const rankLetters = 'ABCDEFGH';
@@ -24,6 +25,7 @@ import './engine.mjs?v=streak-bonus';
   let arranging = false;
   const fighterNodes = new Map();
   const codexFilter = { faction: null, role: null };
+  let meterScope = 'round';
 
   function load() {
     try {
@@ -228,6 +230,42 @@ import './engine.mjs?v=streak-bonus';
     ui.train.disabled = !prepare || state.gold < rules.xpCost || state.level === rules.maxLevel;
   }
 
+  function renderCombatMeter() {
+    const live = playback && state.phase === 'combat'
+      ? { stats: [...playback.stats.values()], opponent: state.opponent } : null;
+    const latest = live ?? state.history.at(-1);
+    const wholeMatch = meterScope === 'match';
+    const summary = wholeMatch ? game.matchCombatStats(state.history, live) : latest?.stats ?? [];
+    ui['combat-meter'].dataset.active = state.phase !== 'prepare';
+    ui['meter-teams'].hidden = !summary.length;
+    if (!summary.length) {
+      ui['meter-context'].textContent = '开战后显示统计。';
+      return;
+    }
+    const round = live ? state.round : state.history.length;
+    ui['meter-context'].textContent = wholeMatch ? (live ? '整局累计 · 实时' : '整局累计')
+      : `第 ${round} 轮 · ${live ? '实时' : '结算'}`;
+    for (const team of ['player', 'enemy']) {
+      const rows = summary.filter(piece => piece.team === team)
+        .sort((a, b) => (a.owner ?? 0) - (b.owner ?? 0) || a.y - b.y || a.x - b.x);
+      ui[`meter-${team}`].innerHTML = rows.map(piece => {
+        const owner = wholeMatch && team === 'enemy' ? `${rivals[piece.owner - 1].name} · ` : '';
+        const slot = `${rankLetters[piece.x]}${piece.y + 1}`;
+        return `<tr><th scope="row"><span>${units[piece.type].name}</span><small title="星级与开战站位">${owner}${piece.star} 星 · ${slot}</small></th>
+          <td class="meter-damage">${piece.damage.toLocaleString('zh-CN')}</td><td class="meter-healing">${piece.healing.toLocaleString('zh-CN')}</td></tr>`;
+      }).join('') || '<tr><td colspan="3" class="meter-empty">无参战棋子</td></tr>';
+    }
+  }
+
+  function selectMeterScope(scope) {
+    meterScope = scope;
+    for (const button of ui['combat-meter'].querySelectorAll('[data-meter-scope]')) {
+      button.setAttribute('aria-pressed', button.dataset.meterScope === scope);
+    }
+    for (const scroller of ui['combat-meter'].querySelectorAll('.meter-scroll')) scroller.scrollTop = 0;
+    renderCombatMeter();
+  }
+
   function render() {
     renderStats();
     renderTraits();
@@ -235,6 +273,7 @@ import './engine.mjs?v=streak-bonus';
     renderArena();
     renderStandings();
     renderReport();
+    renderCombatMeter();
     renderShop();
   }
 
@@ -361,6 +400,7 @@ import './engine.mjs?v=streak-bonus';
     const frame = playback.battle.frames[playback.index++];
     if (!frame) return finishPlayback();
     playFrame(frame);
+    if (game.tallyCombatStats(playback.stats, frame.events)) renderCombatMeter();
     const interval = Math.max(24, 105 / speeds[speedIndex]);
     ui.fighters.style.setProperty('--step', `${interval}ms`);
     timer = setTimeout(step, interval);
@@ -383,8 +423,8 @@ import './engine.mjs?v=streak-bonus';
     selection = null;
     inspected = null;
     moving = false;
+    playback = { battle, index: 0, stats: game.combatStats(battle.frames[0].units) };
     render();
-    playback = { battle, index: 0 };
     step();
   }
 
@@ -405,6 +445,7 @@ import './engine.mjs?v=streak-bonus';
       <li><b>布阵</b> · 点棋子查看属性。拖动棋子可布阵，也可以先选中棋子，再点「移动棋子」选择目标格。点击「一键整理」可按本轮对手推演站位。种族和职业羁绊各自按上阵的不同棋子计数，取已达成的最高档。</li>
       <li><b>升级</b> · 每轮获得 2 经验。花 4 金币买 4 经验，提高上阵上限和高费棋子的招募概率。${rules.maxLevel} 级时最多上阵 ${rules.maxLevel} 枚棋子。</li>
       <li><b>理财</b> · 每轮基础收入 ${rules.baseIncome} 金币，获胜多 ${rules.winIncome} 金币。每攒 ${rules.interestStep} 金币多 1 利息，最多 ${rules.maxInterest} 利息。连胜和连败奖励为 ${streakTiers}。每轮取最高档，胜负反转时重新累计。锁定可把当前商品留到下一轮。选中己方棋子即可看到出售价格。</li>
+      <li><b>统计</b> · 战斗统计同时显示我方与交战对手每枚棋子的伤害和治疗，可切换本轮和整局。伤害按实际扣血与护盾吸收量计算，治疗按实际回复量计算。</li>
       <li><b>战斗</b> · 棋子自行移动、攻击并积攒能量施法。超时时比较双方存活棋子的总生命与护盾。战败扣除玩家生命，降到 0 即出局。</li></ul></div>`);
   }
 
@@ -514,13 +555,14 @@ import './engine.mjs?v=streak-bonus';
   document.addEventListener('click', event => {
     const node = event.target.closest('button');
     if (!node || node.disabled) return;
-    const { action, buy, zone, player, trait, codexTrait } = node.dataset;
+    const { action, buy, zone, player, trait, codexTrait, meterScope } = node.dataset;
     if (action) actions[action]();
     if (buy !== undefined) runAction(game.buy(state, Number(buy)));
     if (zone) selectSlot(slotFrom(node));
     if (player !== undefined) showPlayer(Number(player));
     if (trait) showTrait(trait);
     if (codexTrait) selectCodexTrait(codexTrait);
+    if (meterScope) selectMeterScope(meterScope);
   });
 
   document.addEventListener('dragstart', event => {

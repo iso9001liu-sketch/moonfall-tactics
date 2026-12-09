@@ -311,9 +311,10 @@ globalThis.MistGame = (() => {
     const armor = Math.max(0, target.armor + buff - shred) * (magical ? 0.35 : 1);
     const exposed = target.exposedUntil > time ? 1.2 : 1;
     const value = Math.max(1, Math.round(amount * exposed * (1 - reduction) * 100 / (100 + armor)));
+    const healthBefore = target.hp;
     const absorbed = Math.min(target.shield, value);
     target.shield -= absorbed;
-    const hp = target.hp - (value - absorbed);
+    const hp = healthBefore - (value - absorbed);
     if (hp <= 0 && target.saveUntil > time) {
       target.hp = 1;
       target.saveUntil = 0;
@@ -322,7 +323,8 @@ globalThis.MistGame = (() => {
       target.hp = Math.max(0, hp);
     }
     target.mana = Math.min(100, target.mana + 8);
-    events.push({ kind: 'hit', actor: actor.id, target: target.id, amount: value, magical, critical });
+    const damage = absorbed + healthBefore - target.hp;
+    events.push({ kind: 'hit', actor: actor.id, target: target.id, amount: value, damage, magical, critical });
   }
 
   function heal(source, target, amount, events, time) {
@@ -571,6 +573,46 @@ globalThis.MistGame = (() => {
     }
   }
 
+  function combatStats(pieces) {
+    return new Map(pieces.map(({ id, type, star, team, x, y }) => [
+      id, { id, type, star, team, x, y, damage: 0, healing: 0 },
+    ]));
+  }
+
+  function tallyCombatStats(stats, events) {
+    let changed = false;
+    for (const event of events) {
+      const row = stats.get(event.actor);
+      if (!row) continue;
+      if (event.kind === 'hit' && event.damage > 0) {
+        row.damage += event.damage;
+        changed = true;
+      } else if (event.kind === 'heal' && event.amount > 0) {
+        row.healing += event.amount;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  function matchCombatStats(history, live) {
+    const totals = new Map();
+    const rounds = live ? [...history, live] : history;
+    for (const round of rounds) {
+      for (const row of round.stats ?? []) {
+        const owner = row.team === 'enemy' ? round.opponent : 0;
+        const key = `${owner}:${row.id}`;
+        const earlier = totals.get(key);
+        totals.set(key, {
+          ...row, owner,
+          damage: (earlier?.damage ?? 0) + row.damage,
+          healing: (earlier?.healing ?? 0) + row.healing,
+        });
+      }
+    }
+    return [...totals.values()];
+  }
+
   function simulate(left, right = opponent(left), record = true, round = left.round ?? 1, variation = 0) {
     // Battle rolls are reproducible without advancing either player's shop RNG.
     const battleRng = { seed: (Math.imul(left.seed ^ round, 0x9e3779b1) ^ right.seed ^ variation) >>> 0 };
@@ -582,6 +624,7 @@ globalThis.MistGame = (() => {
       ...friendly.map(piece => combatant(piece, 'player', playerBonus)),
       ...enemies.map(piece => combatant(piece, 'enemy', enemyBonus)),
     ];
+    const stats = record ? combatStats(fighters) : null;
     let zones = [];
     const snapshot = (events, time) => ({
       units: fighters.filter(unit => unit.hp > 0).map(unit => ({ ...unit })),
@@ -634,7 +677,10 @@ globalThis.MistGame = (() => {
         }
         actor.cooldown += actor.interval;
       }
-      if (record) frames.push(snapshot(events, elapsed));
+      if (record) {
+        tallyCombatStats(stats, events);
+        frames.push(snapshot(events, elapsed));
+      }
       if (!fighters.some(unit => unit.hp > 0 && unit.team === 'player') || !fighters.some(unit => unit.hp > 0 && unit.team === 'enemy')) break;
     }
 
@@ -647,7 +693,7 @@ globalThis.MistGame = (() => {
     const win = timeout ? margin > 0 || (margin === 0 && (round + left.id + right.id) % 2 === 0) : players.length > 0;
     const winners = win ? players : opponents;
     const lostHealth = 2 + Math.floor(round / 4) + winners.reduce((sum, unit) => sum + unit.star, 0);
-    return { frames, win, timeout, lostHealth, survivors: winners.length, seconds: elapsed, margin };
+    return { frames, win, timeout, lostHealth, survivors: winners.length, seconds: elapsed, margin, stats: stats ? [...stats.values()] : [] };
   }
 
   function arrangeFormation(state) {
@@ -814,7 +860,7 @@ globalThis.MistGame = (() => {
       settle(first, other.win, other.lostHealth, state.round);
       if (!ghost) settle(second, !other.win, other.lostHealth, state.round);
     }
-    state.history.push({ win: battle.win, opponent: state.opponent });
+    state.history.push({ win: battle.win, opponent: state.opponent, stats: battle.stats ?? [] });
     state.result = { ...result, dealtHealth: opponentResult.lostHealth, win: battle.win, timeout: battle.timeout };
     state.phase = 'result';
   }
@@ -845,5 +891,5 @@ globalThis.MistGame = (() => {
     return true;
   }
 
-  return { create, allies, cell, buy, train, refresh, move, sell, sellValue, synergy, lineup, opponent, standings, simulate, arrangeFormation, beginBattle, conclude, interest, streakOf, outcome, advance, tick };
+  return { create, allies, cell, buy, train, refresh, move, sell, sellValue, synergy, lineup, opponent, standings, simulate, arrangeFormation, beginBattle, conclude, interest, streakOf, outcome, advance, combatStats, tallyCombatStats, matchCombatStats, tick };
 })();

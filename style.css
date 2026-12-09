@@ -78,6 +78,35 @@ h1, h2, h3, p { margin: 0; }
 .inspect-skill { padding: 9px 10px 11px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .inspect-skill b { color: var(--gold); }
 
+.combat-meter { min-width: 0; }
+.combat-meter[data-active="true"] { order: -1; }
+.meter-controls { display: flex; gap: 4px; padding: 7px 8px 4px; }
+.meter-controls .quiet { padding: 3px 5px; font-size: 11px; }
+.meter-controls [aria-pressed="true"] { color: #d8eee9; background: #2a4344; border-color: #597b7a; }
+.meter-context { padding: 0 8px 7px; color: var(--muted); font-size: 11px; }
+.meter-teams:not([hidden]) { display: grid; gap: 6px; padding-bottom: 6px; }
+.meter-teams section { min-width: 0; }
+.meter-team-title { margin: 0; padding: 4px 8px; border-top: 1px solid var(--line); font-size: 12px; }
+.meter-player { color: #b0e3d5; }
+.meter-enemy { color: #ecc2ad; }
+.meter-scroll { max-height: 158px; overflow: auto; }
+.meter-scroll table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.meter-scroll thead { position: sticky; top: 0; z-index: 1; background: #1d242a; }
+.meter-scroll th, .meter-scroll td { padding: 4px 6px; text-align: right; font-size: 12px; }
+.meter-scroll th:first-child { text-align: left; }
+.meter-scroll thead th { color: var(--muted); font-size: 11px; }
+.meter-scroll thead th, .meter-scroll td:not(.meter-empty) { white-space: nowrap; }
+.meter-scroll tbody tr + tr { border-top: 1px solid var(--line); }
+.meter-scroll tbody th span, .meter-scroll tbody th small { display: block; }
+.meter-scroll tbody th small { color: var(--muted); font-size: 10px; font-weight: 400; }
+.meter-damage { color: #f0b28e; }
+.meter-healing { color: #9edcc1; }
+.meter-scroll .meter-empty { text-align: left; color: var(--muted); padding: 9px 8px; }
+
+@media (420px <= width <= 760px) {
+  .meter-teams:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 .arena { --arena-gutter: 22px; --board-edge: clamp(360px, calc(100svh - 370px), 620px); overflow: hidden; position: relative; isolation: isolate; display: flex; flex-direction: column; background: #182326; border-color: #4a514e; }
 .arena::before { content: ""; position: absolute; z-index: -1; inset: 0; opacity: .84; background: linear-gradient(180deg, #11191cb3, #17242621 35%, #101820c0 86%, #101820), url("assets/arena.jpg") center 39% / cover; }
 .arena-header { min-height: 75px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 23px; background: linear-gradient(180deg, #11171de0, #121b2042); }
@@ -279,7 +308,9 @@ kbd { margin-left: 4px; border: 1px solid #4a4f54; border-radius: 3px; padding: 
   .arena { --board-edge: 100%; order: 1; }
   .report { order: 2; margin-top: 7px; }
   .shop { order: 3; margin-top: 7px; }
-  .left-rail, .standings { order: 4; margin-top: 7px; }
+  .left-rail { display: contents; }
+  .traits-panel, .inspector, .standings, .combat-meter { order: 4; margin-top: 7px; }
+  .combat-meter[data-active="true"] { order: 3; }
   .footer { order: 5; }
   .traits-list { max-height: none; }
   .trait-group { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
