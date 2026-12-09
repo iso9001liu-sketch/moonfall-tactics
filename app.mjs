@@ -236,7 +236,6 @@ import './engine.mjs?v=combat-meter';
     const latest = live ?? state.history.at(-1);
     const wholeMatch = meterScope === 'match';
     const summary = wholeMatch ? game.matchCombatStats(state.history, live) : latest?.stats ?? [];
-    ui['combat-meter'].dataset.active = state.phase !== 'prepare';
     ui['meter-teams'].hidden = !summary.length;
     if (!summary.length) {
       ui['meter-context'].textContent = '开战后显示统计。';

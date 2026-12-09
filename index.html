@@ -6,8 +6,8 @@
   <meta name="description" content="月陨棋局是一款八人自走棋游戏，招募棋子、编排阵容，与七名电脑玩家争夺冠军。">
   <meta name="theme-color" content="#101318">
   <title>月陨棋局 · Moonfall Tactics</title>
-  <link rel="stylesheet" href="style.css?v=combat-meter">
-  <script type="module" src="app.mjs?v=combat-meter"></script>
+  <link rel="stylesheet" href="style.css?v=meter-above-board">
+  <script type="module" src="app.mjs?v=meter-above-board"></script>
 </head>
 <body>
   <header class="topbar">
@@ -33,34 +33,6 @@
           <button type="button" class="text-button" data-action="codex">棋子与羁绊图鉴 <span aria-hidden="true">›</span></button>
         </section>
         <section class="panel inspector" id="inspector" aria-label="棋子详情"></section>
-        <section class="panel combat-meter" id="combat-meter" aria-labelledby="meter-title">
-          <div class="panel-head"><h2 id="meter-title"><span class="head-icon" aria-hidden="true">≡</span> 战斗统计</h2></div>
-          <div class="meter-controls" role="group" aria-label="统计范围">
-            <button type="button" class="quiet" data-meter-scope="round" aria-pressed="true">本轮</button>
-            <button type="button" class="quiet" data-meter-scope="match" aria-pressed="false">整局</button>
-          </div>
-          <p id="meter-context" class="meter-context"></p>
-          <div id="meter-teams" class="meter-teams" hidden>
-            <section aria-labelledby="meter-player-title">
-              <h3 class="meter-team-title meter-player" id="meter-player-title">我方</h3>
-              <div class="meter-scroll" tabindex="0" role="region" aria-labelledby="meter-player-title">
-                <table aria-label="我方棋子的伤害与治疗">
-                  <thead><tr><th scope="col">棋子</th><th scope="col" title="实际扣血与护盾吸收的伤害">伤害</th><th scope="col" title="实际回复的生命值">治疗</th></tr></thead>
-                  <tbody id="meter-player"></tbody>
-                </table>
-              </div>
-            </section>
-            <section aria-labelledby="meter-enemy-title">
-              <h3 class="meter-team-title meter-enemy" id="meter-enemy-title">对手</h3>
-              <div class="meter-scroll" tabindex="0" role="region" aria-labelledby="meter-enemy-title">
-                <table aria-label="对手棋子的伤害与治疗">
-                  <thead><tr><th scope="col">棋子</th><th scope="col" title="实际扣血与护盾吸收的伤害">伤害</th><th scope="col" title="实际回复的生命值">治疗</th></tr></thead>
-                  <tbody id="meter-enemy"></tbody>
-                </table>
-              </div>
-            </section>
-          </div>
-        </section>
       </aside>
 
       <section class="arena panel" aria-labelledby="match-title">
@@ -69,6 +41,36 @@
           <span class="phase" id="phase"><i></i><span></span></span>
         </div>
         <div class="battlefield">
+          <section class="panel combat-meter" id="combat-meter" aria-labelledby="meter-title">
+            <div class="panel-head">
+              <h2 id="meter-title"><span class="head-icon" aria-hidden="true">≡</span> 战斗统计</h2>
+              <div class="meter-controls" role="group" aria-label="统计范围">
+                <button type="button" class="quiet" data-meter-scope="round" aria-pressed="true">本轮</button>
+                <button type="button" class="quiet" data-meter-scope="match" aria-pressed="false">整局</button>
+              </div>
+            </div>
+            <p id="meter-context" class="meter-context"></p>
+            <div id="meter-teams" class="meter-teams" hidden>
+              <section aria-labelledby="meter-player-title">
+                <h3 class="meter-team-title meter-player" id="meter-player-title">我方</h3>
+                <div class="meter-scroll" tabindex="0" role="region" aria-labelledby="meter-player-title">
+                  <table aria-label="我方棋子的伤害与治疗">
+                    <thead><tr><th scope="col">棋子</th><th scope="col" title="实际扣血与护盾吸收的伤害">伤害</th><th scope="col" title="实际回复的生命值">治疗</th></tr></thead>
+                    <tbody id="meter-player"></tbody>
+                  </table>
+                </div>
+              </section>
+              <section aria-labelledby="meter-enemy-title">
+                <h3 class="meter-team-title meter-enemy" id="meter-enemy-title">对手</h3>
+                <div class="meter-scroll" tabindex="0" role="region" aria-labelledby="meter-enemy-title">
+                  <table aria-label="对手棋子的伤害与治疗">
+                    <thead><tr><th scope="col">棋子</th><th scope="col" title="实际扣血与护盾吸收的伤害">伤害</th><th scope="col" title="实际回复的生命值">治疗</th></tr></thead>
+                    <tbody id="meter-enemy"></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          </section>
           <div class="board-label enemy-label"><i></i> 敌方阵地</div>
           <div class="board-wrap">
             <div class="board" id="board" role="group" aria-label="八乘八棋盘"></div>
