@@ -4,6 +4,7 @@ globalThis.MistGame = (() => {
   const roster = Object.values(units);
   const tiers = [1, 2, 3, 4].map(cost => roster.filter(unit => unit.cost === cost));
   const directions = [[0, 1], [-1, 0], [1, 0], [0, -1], [-1, 1], [1, 1], [-1, -1], [1, -1]];
+  const starMultipliers = [0, 1, 1.68, 2.75];
   const tick = 0.16;
   const cell = (x, y) => y * rules.size + x;
   const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -167,44 +168,119 @@ globalThis.MistGame = (() => {
     return result;
   }
 
+  const botTraitScores = Object.fromEntries(Object.entries(traits).map(([id, trait]) => [
+    id, Array.from({ length: rules.maxLevel + 1 }, (_, count) => {
+      const tier = trait.tiers.findLast(([required]) => count >= required);
+      return tier ? 1.5 * count * Math.sqrt(tier[1] / trait.tiers[0][1]) : 0;
+    }),
+  ]));
+
+  const botArmy = bot => [...allies(bot), ...bot.bench.filter(Boolean)];
+
+  function bestBotLineup(pieces, level, preference) {
+    const size = Math.min(pieces.length, level);
+    const choices = pieces.map(piece => {
+      const { faction, role, cost, range, hp, attack, interval } = units[piece.type];
+      const favored = faction === preference || role === preference;
+      const strength = (2.4 + hp / 320 + attack / interval / 28 + 0.55 * cost) * starMultipliers[piece.star];
+      return { piece, faction, role, front: Number(range === 1), power: strength + 0.45 * Number(favored) };
+    }).sort((a, b) => b.power - a.power || a.piece.id - b.piece.id);
+    const counts = Object.fromEntries(Object.keys(traits).map(id => [id, 0]));
+    const copies = Object.create(null);
+    const selected = [];
+    let best = { pieces: [], score: -Infinity };
+
+    // Count distinct units while comparing complete lineups, including pairs of changes.
+    function search(start, power, frontline) {
+      const remaining = size - selected.length;
+      if (!remaining) {
+        const score = power + 2 * Math.min(frontline, Math.ceil(size / 3));
+        if (score > best.score) best = { pieces: [...selected], score };
+        return;
+      }
+      for (let i = start; i <= choices.length - remaining; i++) {
+        const { piece, faction, role, front, power: strength } = choices[i];
+        const previous = copies[piece.type] ?? 0;
+        let bonus = 0;
+        if (!previous) {
+          const factionCount = counts[faction]++;
+          const roleCount = counts[role]++;
+          bonus = botTraitScores[faction][factionCount + 1] - botTraitScores[faction][factionCount]
+            + botTraitScores[role][roleCount + 1] - botTraitScores[role][roleCount];
+        }
+        copies[piece.type] = previous + 1;
+        selected.push(piece);
+        search(i + 1, power + strength + bonus, frontline + front);
+        selected.pop();
+        copies[piece.type] = previous;
+        if (!previous) {
+          counts[faction]--;
+          counts[role]--;
+        }
+      }
+    }
+    search(0, 0, 0);
+    return best;
+  }
+
+  function botLinkPotential(unit, deployedTraits, ownedTraits, alreadyOwned = false) {
+    let score = 0;
+    for (const id of [unit.faction, unit.role]) {
+      const { count, level } = deployedTraits[id];
+      const next = traits[id].tiers[level]?.[0];
+      if (!count || next === undefined) continue;
+      const missing = next - ownedTraits[id].count + Number(alreadyOwned);
+      if (missing > 0) score += missing === 1 ? 1.8 : 0.65;
+    }
+    return score;
+  }
+
   function draftBot(bot, round) {
     const { preference } = rivals[bot.id - 1];
-    const affinity = unit => Number(unit.faction === preference || unit.role === preference);
     const targetLevel = Math.min(rules.maxLevel, 3 + Math.floor(round * 0.7));
     if (bot.level < targetLevel && (allies(bot).length >= bot.level - 1 || round >= 4)) train(bot);
-    if (round > 1 && bot.gold >= 12 && bot.shop.every(id => !id || !affinity(units[id]))) refresh(bot);
-    for (let purchase = 0; purchase < (round === 1 ? 2 : 5); purchase++) {
-      const army = [...allies(bot), ...bot.bench.filter(Boolean)];
-      const options = bot.shop.flatMap((id, index) => {
-        if (!id || units[id].cost > bot.gold) return [];
+    let army = botArmy(bot);
+    let lineup = bestBotLineup(army, bot.level, preference);
+    let refreshed = false;
+    for (let purchases = 0; purchases < (round === 1 ? 2 : 5);) {
+      const deployedTraits = synergy(lineup.pieces);
+      const ownedTraits = synergy(army);
+      const evaluated = new Set();
+      let bestRecruit = null;
+      for (const [index, id] of bot.shop.entries()) {
+        if (!id || evaluated.has(id) || units[id].cost > bot.gold) continue;
+        evaluated.add(id);
         const unit = units[id];
-        const copies = army.filter(piece => piece.type === id && piece.star === 1).length;
-        const score = 3 * affinity(unit) + copies * 3 + unit.cost + random(bot);
-        return [{ index, score }];
-      }).sort((a, b) => b.score - a.score);
-      if (!options.length || !options.some(option => buy(bot, option.index).ok)) break;
-      if (round > 2 && bot.gold < 5 && allies(bot).length + bot.bench.filter(Boolean).length >= bot.level) break;
+        const trial = {
+          ...bot, shop: [...bot.shop],
+          board: bot.board.map(piece => piece && { ...piece }),
+          bench: bot.bench.map(piece => piece && { ...piece }),
+        };
+        if (!buy(trial, index).ok) continue;
+        const nextArmy = botArmy(trial);
+        const nextLineup = bestBotLineup(nextArmy, bot.level, preference);
+        const copies = army.filter(piece => piece.type === id);
+        const future = copies.length
+          ? (1.65 + 0.18 * unit.cost) * Number(copies.some(piece => piece.star === 1) && lineup.pieces.some(piece => piece.type === id))
+          : botLinkPotential(unit, deployedTraits, ownedTraits);
+        const lowGold = round > 2 && lineup.pieces.length === bot.level && trial.gold < rules.xpCost;
+        const score = nextLineup.score - lineup.score + future - 0.35 * unit.cost - 1.15 * Number(lowGold);
+        if (score > (bestRecruit?.score ?? 0)) bestRecruit = { score, trial, nextArmy, nextLineup };
+      }
+      if (bestRecruit) {
+        Object.assign(bot, bestRecruit.trial);
+        army = bestRecruit.nextArmy;
+        lineup = bestRecruit.nextLineup;
+        purchases++;
+      } else if (!refreshed && round > 1 && bot.gold >= rules.interestStep + rules.refreshCost) {
+        refresh(bot);
+        refreshed = true;
+      } else {
+        break;
+      }
     }
 
-    const pieces = [...allies(bot), ...bot.bench.filter(Boolean)];
-    const picked = [];
-    while (pieces.length && picked.length < bot.level) {
-      const group = synergy(picked);
-      const score = piece => {
-        const unit = units[piece.type];
-        const unique = !picked.some(other => other.type === piece.type);
-        const links = unique ? [unit.faction, unit.role].reduce((total, id) => {
-          const { count, level } = group[id];
-          const next = traits[id].tiers[level]?.[0];
-          if (!next) return total;
-          return total + (next === count + 1 ? 2.1 : count ? 0.6 : 0);
-        }, 0) : 0;
-        const front = unit.range === 1 && !picked.some(other => units[other.type].range === 1);
-        return 4.5 * piece.star + 1.15 * unit.cost + 1.4 * affinity(unit) + links + 2 * Number(front) + 1.1 * Number(unique);
-      };
-      pieces.sort((a, b) => score(b) - score(a));
-      picked.push(pieces.shift());
-    }
+    const picked = lineup.pieces;
     const columns = [3, 4, 2, 5, 1, 6, 0, 7].map(x => (x + (bot.id % 3) - 1 + 8) % 8);
     const used = { front: 0, back: 0 };
     bot.board.fill(null);
@@ -212,19 +288,22 @@ globalThis.MistGame = (() => {
       const rank = units[piece.type].range === 1 ? 'front' : 'back';
       bot.board[cell(columns[used[rank]++], rank === 'front' ? 4 : 6)] = piece;
     }
-    // Keep the most promising copies when a newly recruited army has more than eight reserves.
-    while (pieces.length > rules.benchSize) {
-      const discard = pieces.pop();
-      bot.gold += sellValue(discard);
-    }
-    if (pieces.length === rules.benchSize) {
+    const reserves = army.filter(piece => !picked.includes(piece));
+    if (reserves.length >= rules.benchSize) {
+      const deployedTraits = synergy(picked);
+      const ownedTraits = synergy(army);
       const counts = new Map();
-      for (const piece of [...pieces, ...picked]) counts.set(piece.type, (counts.get(piece.type) ?? 0) + 1);
-      pieces.sort((a, b) => (counts.get(b.type) + 3 * b.star + affinity(units[b.type])) - (counts.get(a.type) + 3 * a.star + affinity(units[a.type])));
-      const discard = pieces.pop();
-      bot.gold += sellValue(discard);
+      for (const piece of army) counts.set(piece.type, (counts.get(piece.type) ?? 0) + 1);
+      const value = piece => {
+        const unit = units[piece.type];
+        const potential = counts.get(piece.type) > 1 ? 1.4 : botLinkPotential(unit, deployedTraits, ownedTraits, true);
+        return 3 * piece.star + 0.5 * unit.cost + potential;
+      };
+      reserves.sort((a, b) => value(b) - value(a));
+      // Keep an open slot for recruiting next round.
+      for (const piece of reserves.splice(rules.benchSize - 1)) bot.gold += sellValue(piece);
     }
-    bot.bench = Array.from({ length: rules.benchSize }, (_, index) => pieces[index] ?? null);
+    bot.bench = Array.from({ length: rules.benchSize }, (_, index) => reserves[index] ?? null);
   }
 
   function pairRound(state) {
@@ -259,7 +338,7 @@ globalThis.MistGame = (() => {
 
   function combatant(piece, team, bonuses) {
     const unit = units[piece.type];
-    const multiplier = [0, 1, 1.68, 2.75][piece.star];
+    const multiplier = starMultipliers[piece.star];
     const bonus = trait => unit.faction === trait || unit.role === trait ? bonuses[trait].value : 0;
     const hp = Math.round(unit.hp * multiplier * (1 + bonus('wild') / 100));
     return {
