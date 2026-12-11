@@ -17,6 +17,8 @@
   let inspected = null;
   let moving = false;
   let dragged = null;
+  let shopDrag = null;
+  let swallowDragClick = false;
   let speedIndex = 0;
   let playback = null;
   let timer = null;
@@ -230,7 +232,7 @@
       if (!unit) return '<div class="shop-empty"><span aria-hidden="true">◇</span><span>已招募</span></div>';
       const canAfford = state.gold >= unit.cost;
       const tags = [traits[unit.faction], traits[unit.role]].map(trait => `<span style="--tag:${trait.color}">${trait.icon} ${trait.name}</span>`).join('');
-      return `<button type="button" class="shop-card tier-${unit.cost}" data-buy="${index}" title="${unit.skill} · ${unit.description}" ${!prepare || !canAfford ? 'disabled' : ''}>
+      return `<button type="button" class="shop-card tier-${unit.cost}" data-buy="${index}" title="${unit.skill} · ${unit.description} · 拖到己方空格可直接上阵" ${!prepare || !canAfford ? 'disabled' : ''}>
         <span class="card-art">${portrait(unit)}</span><span class="card-cost">◉ ${unit.cost}</span>
         <span class="card-name">${unit.name}</span><span class="card-tags">${tags}</span>
       </button>`;
@@ -571,7 +573,109 @@
   };
 
   const slotFrom = node => ({ zone: node.dataset.zone, index: Number(node.dataset.index) });
+  const dropSquare = (x, y) => document.elementFromPoint(x, y)?.closest('button.square.ally-cell');
+
+  function currentShopOffer(drag) {
+    return state === drag.match && state.shop === drag.shop && state.shop[drag.index] === drag.unit.id;
+  }
+
+  function finishShopDrag() {
+    const drag = shopDrag;
+    if (!drag) return;
+    shopDrag = null;
+    if (drag.frame != null) cancelAnimationFrame(drag.frame);
+    drag.preview?.remove();
+    drag.target?.classList.remove('shop-drop-target');
+    if (ui.shop.hasPointerCapture(drag.pointerId)) ui.shop.releasePointerCapture(drag.pointerId);
+    return drag;
+  }
+
+  function paintShopDrag() {
+    const drag = shopDrag;
+    if (!drag?.preview) return;
+    drag.frame = null;
+    const { x, y } = drag;
+    drag.preview.style.transform = `translate(${x}px, ${y}px) translate(-50%, -110%)`;
+    const previousScroll = window.scrollY;
+    const edge = 56;
+    const distance = y < edge ? y - edge : Math.max(0, y - (window.innerHeight - edge));
+    if (distance) window.scrollBy(0, Math.sign(distance) * Math.min(18, Math.ceil(Math.abs(distance) / 3)));
+    const square = dropSquare(x, y);
+    const target = square && currentShopOffer(drag) && !game.boardRecruitError(state, drag.index, Number(square.dataset.index))
+      ? square : null;
+    if (drag.target !== target) {
+      drag.target?.classList.remove('shop-drop-target');
+      target?.classList.add('shop-drop-target');
+      drag.target = target;
+    }
+    if (window.scrollY !== previousScroll) drag.frame = requestAnimationFrame(paintShopDrag);
+  }
+
+  document.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || shopDrag) return;
+    swallowDragClick = false;
+    const card = event.target.closest('.shop-card[data-buy]');
+    if (!card || card.disabled || !game.canRecruit(state)) return;
+    const index = Number(card.dataset.buy);
+    shopDrag = {
+      pointerId: event.pointerId, pointerType: event.pointerType, index, unit: units[state.shop[index]],
+      match: state, shop: state.shop, startX: event.clientX, startY: event.clientY,
+    };
+  });
+
+  document.addEventListener('pointermove', event => {
+    if (shopDrag?.pointerId !== event.pointerId) return;
+    const drag = shopDrag;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    if (!drag.preview) {
+      if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 6) return;
+      if (!currentShopOffer(drag) || !game.canRecruit(state)) return finishShopDrag();
+      swallowDragClick = true;
+      ui.shop.setPointerCapture(drag.pointerId);
+      drag.preview = document.createElement('div');
+      drag.preview.className = 'shop-drag-preview';
+      drag.preview.setAttribute('aria-hidden', 'true');
+      drag.preview.innerHTML = portrait(drag.unit);
+      document.body.append(drag.preview);
+    }
+    event.preventDefault();
+    if (drag.frame == null) drag.frame = requestAnimationFrame(paintShopDrag);
+  });
+
+  document.addEventListener('pointerup', event => {
+    if (shopDrag?.pointerId !== event.pointerId) return;
+    const drag = finishShopDrag();
+    if (!drag.preview) return;
+    if (!currentShopOffer(drag)) return notice('商店商品已变化，请重新拖动。');
+    const target = dropSquare(event.clientX, event.clientY);
+    if (!target) return notice('请拖到己方棋盘的空格。');
+    const destination = slotFrom(target);
+    const result = game.buy(state, drag.index, destination.index);
+    if (result.ok) {
+      selection = destination;
+      inspected = null;
+    }
+    runAction(result);
+  });
+
+  document.addEventListener('pointercancel', event => {
+    if (shopDrag?.pointerId === event.pointerId) finishShopDrag();
+  });
+  ui.shop.addEventListener('lostpointercapture', event => {
+    if (event.target === ui.shop && shopDrag?.pointerId === event.pointerId) finishShopDrag();
+  });
+  ui.shop.addEventListener('contextmenu', event => {
+    if (shopDrag?.pointerType === 'touch') event.preventDefault();
+  });
+  window.addEventListener('blur', finishShopDrag);
+
   document.addEventListener('click', event => {
+    if (swallowDragClick && (event.detail || event.pointerType)) {
+      swallowDragClick = false;
+      event.preventDefault();
+      return;
+    }
     const node = event.target.closest('button');
     if (!node || node.disabled) return;
     const { action, buy, zone, player, trait, codexTrait, meterScope, enemyPiece } = node.dataset;
@@ -634,6 +738,7 @@
   document.addEventListener('keydown', event => {
     if (ui.modal.open || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.key === 'Escape') {
+      finishShopDrag();
       if (!moving) {
         selection = null;
         inspected = null;

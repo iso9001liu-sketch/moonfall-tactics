@@ -138,6 +138,7 @@ h1, h2, h3, p { margin: 0; }
 button.square:hover:not(:disabled, .selected)::after, .bench-slot:hover:not(:disabled, .selected)::after { box-shadow: inset 0 0 0 2px #d8bb859c, inset 0 0 16px #efd19c31; }
 .square.selected::after, .bench-slot.selected::after { box-shadow: inset 0 0 0 2px #edbf7e, inset 0 0 19px #efd19c5e; }
 .square.move-target::after, .bench-slot.move-target::after { outline: 1px dashed #9cc9c6b3; outline-offset: -3px; }
+.square.shop-drop-target::after { outline: 2px solid #c9f0d3; outline-offset: -3px; box-shadow: inset 0 0 14px #c9f0d370; }
 button.square:focus-visible, .bench-slot:focus-visible { outline-offset: -2px; }
 .portrait { display: block; width: 100%; aspect-ratio: 1; border-radius: inherit; color: transparent; background: var(--ink) var(--art) var(--px) var(--py) / 400% 300% no-repeat; }
 .token { --team: #a6d5c3; display: block; position: relative; width: 40px; aspect-ratio: 1; pointer-events: none; }
@@ -228,6 +229,8 @@ kbd { margin-left: 4px; border: 1px solid #4a4f54; border-radius: 3px; padding: 
 .tier-4 { --tier: #d9adfb; }
 .shop-card, .shop-empty { min-width: 0; height: clamp(102px, 14vh, 145px); position: relative; isolation: isolate; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; overflow: hidden; padding: 9px; border: 1px solid color-mix(in srgb, var(--tier), #273139 54%); border-radius: 6px; background: #202932; text-align: left; }
 .shop-card:not(:disabled):hover { box-shadow: 0 0 0 1px var(--tier), 0 2px 13px #0009; }
+.shop-card:not(:disabled) { cursor: grab; touch-action: none; user-select: none; -webkit-touch-callout: none; }
+.shop-drag-preview { position: fixed; z-index: 30; inset: 0 auto auto 0; width: 48px; height: 48px; overflow: hidden; border: 2px solid #d3cf99; border-radius: 5px; box-shadow: 0 4px 14px #000b; pointer-events: none; will-change: transform; }
 .shop-card:disabled { opacity: .58; }
 .card-art { position: absolute; z-index: -2; inset: 0; display: grid; align-content: start; overflow: hidden; }
 .card-art .portrait { transform: translateY(-9%); }

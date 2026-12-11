@@ -68,17 +68,38 @@ globalThis.MistGame = (() => {
     )));
   }
 
-  function buy(state, index) {
+  function boardRecruitError(state, index, slot) {
+    const unit = units[state.shop[index]];
+    if (!canRecruit(state) || !unit) return '这个位置现在无法招募棋子。';
+    if (state.gold < unit.cost) return '金币不足。';
+    if (!validSlot(state, { zone: 'board', index: slot }) || state.board[slot]) return '请拖到己方棋盘的空格。';
+    if (allies(state).length < state.level) return '';
+
+    // At capacity, deploying a purchase is only possible if it upgrades a deployed piece.
+    const oneStar = locations(state, unit.id, 1);
+    if (oneStar.length >= 2) {
+      const twoStar = locations(state, unit.id, 2);
+      if (oneStar[0].zone === 'board' || (twoStar.length >= 2 && twoStar[0].zone === 'board')) return '';
+    }
+    return '已达到上阵上限。点按可将棋子买到备战席。';
+  }
+
+  function buy(state, index, boardSlot) {
+    const deploy = boardSlot !== undefined;
+    if (deploy) {
+      const error = boardRecruitError(state, index, boardSlot);
+      if (error) return failure(error);
+    }
     const unit = units[state.shop[index]];
     if (!canRecruit(state) || !unit) return failure('这个位置现在无法招募棋子。');
     if (state.gold < unit.cost) return failure('金币不足。');
     const copies = locations(state, unit.id, 1);
-    const slot = state.bench.indexOf(null);
+    const slot = deploy ? boardSlot : state.bench.indexOf(null);
     if (slot < 0 && copies.length < 2) return failure('备战席已满，可以先上阵或出售棋子。');
     state.gold -= unit.cost;
     state.shop[index] = null;
     if (copies.length < 2) {
-      state.bench[slot] = makePiece(state, unit.id);
+      state[deploy ? 'board' : 'bench'][slot] = makePiece(state, unit.id);
       return success(`已招募${unit.name}。`);
     }
     let upgraded;
@@ -87,10 +108,14 @@ globalThis.MistGame = (() => {
       if (star === 2 && group.length < 3) break;
       const [kept, ...consumed] = group.slice(0, 3);
       kept.piece.star++;
-      upgraded = kept.piece;
+      upgraded = kept;
       for (const { zone, index: position } of consumed) state[zone][position] = null;
     }
-    return success(`${unit.name}升至 ${upgraded.star} 星！`);
+    if (deploy) {
+      state[upgraded.zone][upgraded.index] = null;
+      state.board[boardSlot] = upgraded.piece;
+    }
+    return success(`${unit.name}升至 ${upgraded.piece.star} 星！`);
   }
 
   function addXp(state, amount) {
@@ -994,5 +1019,5 @@ globalThis.MistGame = (() => {
     return true;
   }
 
-  return { create, allies, cell, canRecruit, buy, train, refresh, move, sell, sellValue, synergy, lineup, publicRoster, opponent, standings, simulate, arrangeFormation, lockRosters, restoreOpeningLevel, beginBattle, conclude, interest, streakOf, outcome, advance, combatStats, tallyCombatStats, matchCombatStats, tick };
+  return { create, allies, cell, canRecruit, buy, boardRecruitError, train, refresh, move, sell, sellValue, synergy, lineup, publicRoster, opponent, standings, simulate, arrangeFormation, lockRosters, restoreOpeningLevel, beginBattle, conclude, interest, streakOf, outcome, advance, combatStats, tallyCombatStats, matchCombatStats, tick };
 })();
