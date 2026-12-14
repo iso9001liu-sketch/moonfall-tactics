@@ -6,10 +6,14 @@
   <meta name="description" content="雾境棋局是一款八人自走棋游戏，招募棋子、编排阵容，与七名电脑玩家争夺冠军。">
   <meta name="theme-color" content="#101318">
   <title>雾境棋局 · Mistbound Tactics</title>
-  <link rel="stylesheet" href="styles.css?v=direct-shop-drag">
-  <script defer src="data.js"></script>
-  <script defer src="engine.js?v=direct-shop-drag"></script>
-  <script defer src="game.js?v=direct-shop-drag"></script>
+  <link rel="stylesheet" href="styles.css?v=miniatures">
+  <script defer src="data.js?v=heraldry"></script>
+  <script defer src="engine.js?v=miniatures"></script>
+  <script defer src="miniatures.js?v=1"></script>
+  <script defer src="models.js?v=1"></script>
+  <script defer src="spells.js?v=1"></script>
+  <script defer src="battle-art.js?v=miniatures"></script>
+  <script defer src="game.js?v=miniatures"></script>
 </head>
 <body>
   <header class="topbar">
@@ -60,15 +64,19 @@
               <tbody id="meter-player"></tbody>
             </table>
           </section>
-          <div class="board-label enemy-label"><i></i> 敌方阵地</div>
+          <div class="board-label enemy-label"><i></i> 敌方阵地
+            <button type="button" id="labels" class="quiet" data-action="labels" aria-controls="board fighters" aria-pressed="true">隐藏标注</button>
+          </div>
           <section id="enemy-roster" class="enemy-roster" aria-labelledby="enemy-roster-title" hidden>
             <h3 id="enemy-roster-title">对手参战棋子</h3>
             <div id="enemy-pieces" class="enemy-pieces"></div>
           </section>
           <div class="board-wrap">
             <div class="board" id="board" role="group" aria-label="八乘八棋盘"></div>
-            <div class="enemy-zone-cover" id="enemy-zone-cover">站位在开战时揭晓</div>
+            <div class="enemy-zone-cover" id="enemy-zone-cover"><span>站位在开战时揭晓</span></div>
+            <canvas id="battle-models" aria-hidden="true" hidden></canvas>
             <div class="fighters" id="fighters" aria-hidden="true"></div>
+            <canvas id="battle-spells" aria-hidden="true" hidden></canvas>
             <div class="board-banner" id="board-banner" hidden></div>
           </div>
           <div class="board-label player-label"><i></i> 我方阵地 <b id="board-count"></b></div>
@@ -119,5 +127,6 @@
     <div class="modal-head"><h2 id="modal-title"></h2><button type="button" class="quiet" data-action="close" aria-label="关闭">×</button></div>
     <div id="modal-content"></div>
   </dialog>
+  <dialog id="gallery" class="modal gallery" aria-labelledby="figure-name"></dialog>
 </body>
 </html>

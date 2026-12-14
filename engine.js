@@ -492,10 +492,20 @@ globalThis.MistGame = (() => {
     effect(actor, target, '减速', events);
   }
 
-  function cast(actor, target, fighters, events, time, zones) {
+  function cast(actor, target, fighters, events, time, zones, record) {
     const unit = units[actor.type];
     actor.mana = 0;
-    events.push({ kind: 'skill', actor: actor.id, target: target.id, label: unit.skill });
+    const action = { kind: 'skill', actor: actor.id, target: target.id, label: unit.skill };
+    events.push(action);
+    // 保存施法当时的格子。击退、换位或击杀都会使帧末的站位发生变化。
+    const location = piece => [piece.x, piece.y];
+    if (record) {
+      action.type = actor.type;
+      action.origin = location(actor);
+      action.focus = location(target);
+      action.targets = [];
+    }
+    const show = piece => { if (record) action.targets.push(location(piece)); };
     const foes = () => fighters.filter(piece => piece.team !== actor.team && piece.hp > 0);
     const friends = () => fighters.filter(piece => piece.team === actor.team && piece.hp > 0)
       .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp);
@@ -508,6 +518,7 @@ globalThis.MistGame = (() => {
       case 'rally':
         for (const friend of friends().filter(piece => distance(actor, piece) <= 1)) {
           friend.shield += Math.round(actor.power);
+          show(friend);
           note(friend, '护盾');
         }
         break;
@@ -528,6 +539,7 @@ globalThis.MistGame = (() => {
         break;
       case 'rescue': {
         const friend = friends().find(piece => piece !== actor) ?? actor;
+        show(friend);
         [actor.x, friend.x] = [friend.x, actor.x];
         [actor.y, friend.y] = [friend.y, actor.y];
         friend.armorBuff = { amount: unit.power, until: time + 3 };
@@ -545,11 +557,14 @@ globalThis.MistGame = (() => {
         const enemy = farthest(foes());
         const landing = freeNeighbors(enemy, fighters).sort((a, b) => distance(actor, a) - distance(actor, b))[0];
         if (landing) Object.assign(actor, landing);
+        show(landing ? enemy : target);
+        if (record) action.landing = location(actor);
         strike(landing ? enemy : target);
         break;
       }
       case 'regen':
         for (const friend of friends().slice(0, 2)) {
+          show(friend);
           friend.regen = { source: actor.id, power: actor.power, next: time + 1, pulses: 3 };
           note(friend, '持续治疗');
         }
@@ -580,6 +595,7 @@ globalThis.MistGame = (() => {
         break;
       case 'invigorate': {
         const friend = friends()[0];
+        show(friend);
         heal(actor, friend, actor.power, events, time);
         grantMana(actor, friend, 18, events);
         break;
@@ -594,6 +610,7 @@ globalThis.MistGame = (() => {
         break;
       case 'aim': {
         const enemy = farthest(foes().filter(piece => distance(actor, piece) <= actor.range));
+        show(enemy);
         actor.aim = { target: enemy.id, ready: time + 0.8 };
         note(enemy, '被瞄准');
         break;
@@ -622,6 +639,7 @@ globalThis.MistGame = (() => {
         break;
       case 'save': {
         const friend = friends()[0];
+        show(friend);
         friend.slowUntil = friend.rootedUntil = friend.frozenUntil = friend.silencedUntil = 0;
         heal(actor, friend, actor.power, events, time);
         friend.saveUntil = time + 2.5;
@@ -645,7 +663,10 @@ globalThis.MistGame = (() => {
         break;
       case 'charge':
         for (const friend of friends().filter(piece => piece !== actor && distance(actor, piece) <= 2)
-          .sort((a, b) => b.mana - a.mana).slice(0, 3)) grantMana(actor, friend, unit.power, events);
+          .sort((a, b) => b.mana - a.mana).slice(0, 3)) {
+          show(friend);
+          grantMana(actor, friend, unit.power, events);
+        }
         break;
       case 'push':
         strike(target);
@@ -801,7 +822,7 @@ globalThis.MistGame = (() => {
         }
         if (actor.cooldown > 0) continue;
         if (actor.mana >= 100 && !(actor.silencedUntil > elapsed)) {
-          cast(actor, target, fighters, events, elapsed, zones);
+          cast(actor, target, fighters, events, elapsed, zones, record);
         } else {
           attack(actor, target, fighters, events, elapsed, battleRng);
         }
@@ -847,7 +868,7 @@ globalThis.MistGame = (() => {
     return board;
   }
 
-  function blindFormation(player, rival, round, current = null) {
+  function blindFormation(player, rival, round, current) {
     // These boards and battle seeds are generated from public rosters, independently of the actual fight.
     const scenarios = formationPatterns.map((pattern, index) => ({
       id: rival.id,
@@ -877,9 +898,9 @@ globalThis.MistGame = (() => {
       return result;
     }
 
-    const original = current ? evaluate(current) : null;
+    const original = evaluate(current);
     for (const pattern of formationPatterns) evaluate(formationBoard(player.roster, pattern));
-    if (current) {
+    {
       // Explore one more move from the strongest of the standard patterns or the current board.
       const anchor = best.board;
       const first = cell(0, rules.firstPlayerRow);
@@ -901,11 +922,13 @@ globalThis.MistGame = (() => {
   }
 
   const formationRoster = player => ({ id: player.id, roster: publicRoster(player) });
+  // Both seats use their own formation and only a coordinate-free snapshot of the rival.
+  const planFormation = (player, publicRival, round) =>
+    blindFormation(formationRoster(player), publicRival, round, player.board);
 
   function arrangeFormation(state) {
     if (state.phase !== 'prepare' || !state.rostersLocked) return failure('锁定参战棋子后才能一键整理。');
-    const { best, original, trials, tested } = blindFormation(formationRoster(state),
-      formationRoster(opponent(state)), state.round, state.board);
+    const { best, original, trials, tested } = planFormation(state, formationRoster(opponent(state)), state.round);
     const changed = best.board !== original.board;
     if (changed) state.board = best.board;
     const message = changed
@@ -926,10 +949,12 @@ globalThis.MistGame = (() => {
     const players = new Map([state, ...state.bots].map(player => [player.id, player]));
     const matchups = [{ left: 0, right: state.opponent, ghost: false }, ...state.pairs];
     const publicTeams = new Map([...players].map(([id, player]) => [id, formationRoster(player)]));
+    const plans = new Map();
     for (const { left, right, ghost } of matchups) {
-      if (left) players.get(left).board = blindFormation(publicTeams.get(left), publicTeams.get(right), state.round).best.board;
-      if (!ghost) players.get(right).board = blindFormation(publicTeams.get(right), publicTeams.get(left), state.round).best.board;
+      if (left) plans.set(left, planFormation(players.get(left), publicTeams.get(right), state.round).best.board);
+      if (!ghost) plans.set(right, planFormation(players.get(right), publicTeams.get(left), state.round).best.board);
     }
+    for (const [id, board] of plans) players.get(id).board = board;
     state.rostersLocked = true;
     return success('参战棋子已公开，可以开始调整站位。');
   }

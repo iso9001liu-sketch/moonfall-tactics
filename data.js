@@ -1,14 +1,14 @@
-/* 阵容、羁绊和电脑玩家偏好。每张棋子图按下列顺序排成四列。 */
+/* 阵容、羁绊和电脑玩家偏好。模型缩略图按棋子 id 存放在 assets/models 下。 */
 globalThis.MistData = (() => {
   const combat = { attackMana: 22, critMultiplier: 1.5, slowPercent: 25, slowSeconds: 3 };
 
   const traits = {
-    ember: { name: '烬盟', kind: '种族', icon: '✶', color: '#e4a675', tiers: [[2, 12], [3, 22], [5, 42]], describe: value => `攻击力 +${value}%` },
-    veil: { name: '霜雾', kind: '种族', icon: '❄', color: '#a1d3f0', tiers: [[2, 18], [4, 35]], describe: value => `开战获得等于自身生命上限 ${value}% 的护盾` },
-    wild: { name: '森契', kind: '种族', icon: '✦', color: '#a9c78c', tiers: [[2, 14], [4, 30]], describe: value => `生命上限 +${value}%` },
-    astral: { name: '星渊', kind: '种族', icon: '☾', color: '#c9a9e6', tiers: [[2, 25], [4, 50]], describe: value => `开战获得 ${value} 点能量` },
-    stone: { name: '岩裔', kind: '种族', icon: '⬢', color: '#cec1a5', tiers: [[2, 14], [4, 30]], describe: value => `受到的技能伤害 −${value}%` },
-    tide: { name: '潮裔', kind: '种族', icon: '≈', color: '#8fd9d4', tiers: [[2, 6], [3, 12]], describe: value => `每次普攻额外获得 ${value} 点能量` },
+    ember: { name: '烬盟', kind: '种族', icon: '✶', color: '#ffae85', banner: '#c73820', tiers: [[2, 12], [3, 22], [5, 42]], describe: value => `攻击力 +${value}%` },
+    veil: { name: '霜雾', kind: '种族', icon: '❄', color: '#acdfff', banner: '#528fdb', tiers: [[2, 18], [4, 35]], describe: value => `开战获得等于自身生命上限 ${value}% 的护盾` },
+    wild: { name: '森契', kind: '种族', icon: '✦', color: '#b5df86', banner: '#698f26', tiers: [[2, 14], [4, 30]], describe: value => `生命上限 +${value}%` },
+    astral: { name: '星渊', kind: '种族', icon: '☾', color: '#d7b2ff', banner: '#8744ce', tiers: [[2, 25], [4, 50]], describe: value => `开战获得 ${value} 点能量` },
+    stone: { name: '岩裔', kind: '种族', icon: '⬢', color: '#f4cc84', banner: '#ca8d31', tiers: [[2, 14], [4, 30]], describe: value => `受到的技能伤害 −${value}%` },
+    tide: { name: '潮裔', kind: '种族', icon: '≈', color: '#83eee1', banner: '#159f9c', tiers: [[2, 6], [3, 12]], describe: value => `每次普攻额外获得 ${value} 点能量` },
     guard: { name: '壁卫', kind: '职业', icon: '⬟', color: '#dfba79', tiers: [[2, 8], [4, 18], [6, 34]], describe: value => `护甲 +${value}` },
     blade: { name: '迅刃', kind: '职业', icon: '⚔', color: '#eca7a0', tiers: [[2, 15], [3, 30], [5, 50]], describe: value => `普攻有 ${value}% 概率暴击，造成 ${combat.critMultiplier} 倍伤害` },
     hunter: { name: '游猎', kind: '职业', icon: '➶', color: '#a6cf96', tiers: [[2, 12], [4, 26]], describe: value => `普攻与施法间隔缩短 ${value}%` },
@@ -18,30 +18,30 @@ globalThis.MistData = (() => {
   };
 
   const roster = [
-    ['warden', '铜铠守卫', 1, 'ember', 'guard', 490, 39, 18, 1, 1.1, '铜壁号令', 'rally', 90, '#ba884d', '卫'],
-    ['ranger', '灰羽斥候', 1, 'ember', 'hunter', 315, 47, 5, 3, 0.95, '伏羽标记', 'mark', 125, '#b06e71', '羽'],
-    ['frost', '雪语巫师', 2, 'veil', 'mage', 340, 45, 5, 3, 1.15, '霜环停步', 'freeze', 65, '#5daec3', '雪'],
-    ['smith', '烬炉斗士', 2, 'ember', 'blade', 525, 65, 10, 1, 0.9, '烈炉连斩', 'combo', 55, '#b85f45', '炉'],
-    ['lancer', '苔纹枪士', 1, 'wild', 'guard', 460, 42, 15, 1, 1, '森槲援护', 'rescue', 22, '#83915d', '苔'],
-    ['sentinel', '凛铁卫士', 2, 'veil', 'guard', 635, 47, 22, 1, 1.15, '凛壁挑衅', 'taunt', 28, '#6390a4', '冰'],
-    ['shade', '雷幕行者', 2, 'astral', 'blade', 415, 65, 7, 1, 0.77, '雷幕折跃', 'blink', 185, '#7462b3', '雷'],
-    ['oracle', '晓冠祭司', 3, 'wild', 'healer', 480, 52, 8, 3, 1, '晨祷回春', 'regen', 60, '#99a87c', '晓'],
-    ['dancer', '赤绡舞者', 3, 'veil', 'blade', 520, 82, 10, 1, 0.8, '赤绡幻步', 'dodge', 2, '#be6179', '绡'],
-    ['thorn', '荆影猎手', 3, 'wild', 'hunter', 440, 79, 9, 4, 0.88, '缚足荆矢', 'root', 135, '#5ca57e', '荆'],
-    ['void', '裂星法师', 4, 'astral', 'mage', 540, 67, 10, 4, 1, '星坠裂阵', 'expose', 120, '#8766ba', '星'],
-    ['golem', '陨岩巨像', 4, 'astral', 'guard', 890, 70, 25, 1, 1.05, '陨岩震荡', 'stomp', 155, '#a7805c', '岩'],
-    ['ashmed', '炉雀医师', 1, 'ember', 'healer', 320, 36, 6, 3, 1.12, '缝火提神', 'invigorate', 115, '#d39465', '雀'],
-    ['cinder', '熔冠骑士', 4, 'ember', 'blade', 710, 96, 15, 1, 0.88, '熔锋断愈', 'mortal', 230, '#e3ab57', '冠'],
-    ['mistbow', '冰棱射手', 2, 'veil', 'hunter', 385, 63, 6, 4, 1.02, '冰棱狙击', 'aim', 205, '#8cbed7', '棱'],
-    ['grove', '藤语者', 2, 'wild', 'mage', 365, 43, 7, 3, 1.12, '藤种地带', 'zone', 44, '#81aa78', '藤'],
-    ['seer', '星灯巫祝', 3, 'astral', 'hex', 455, 56, 8, 3, 1.03, '牵星引线', 'pull', 25, '#aa99cf', '灯'],
-    ['stoneguard', '石壳卫', 1, 'stone', 'guard', 510, 35, 14, 1, 1.15, '石壳反震', 'counter', 48, '#b4aa8f', '壳'],
-    ['stonemed', '岩刻医师', 2, 'stone', 'healer', 420, 43, 11, 3, 1.12, '缀石救援', 'save', 95, '#abb38a', '刻'],
-    ['stonehex', '碑文缚灵', 3, 'stone', 'hex', 485, 54, 10, 3, 1.1, '重碑封咒', 'silence', 95, '#a9a0c3', '碑'],
-    ['crusher', '裂峰斗士', 3, 'stone', 'blade', 615, 76, 16, 1, 0.94, '崩脊破甲', 'shatter', 205, '#b18f7e', '峰'],
-    ['tideguard', '贝壳盾卫', 1, 'tide', 'guard', 475, 38, 16, 1, 1, '贝城共鸣', 'charge', 26, '#87b5c1', '贝'],
-    ['tidebow', '潮汐弩手', 2, 'tide', 'hunter', 380, 62, 7, 4, 0.95, '退潮重弩', 'push', 145, '#83b9ae', '弩'],
-    ['tidesage', '渊潮咏者', 4, 'tide', 'mage', 530, 65, 9, 4, 1.04, '深潮贯阵', 'column', 185, '#7abfc9', '渊'],
+    ['warden', '铜铠守卫', 1, 'ember', 'guard', 490, 39, 18, 1, 1.1, '铜壁号令', 'rally', 90],
+    ['ranger', '灰羽斥候', 1, 'ember', 'hunter', 315, 47, 5, 3, 0.95, '伏羽标记', 'mark', 125],
+    ['frost', '雪语巫师', 2, 'veil', 'mage', 340, 45, 5, 3, 1.15, '霜环停步', 'freeze', 65],
+    ['smith', '烬炉斗士', 2, 'ember', 'blade', 525, 65, 10, 1, 0.9, '烈炉连斩', 'combo', 55],
+    ['lancer', '苔纹枪士', 1, 'wild', 'guard', 460, 42, 15, 1, 1, '森槲援护', 'rescue', 22],
+    ['sentinel', '凛铁卫士', 2, 'veil', 'guard', 635, 47, 22, 1, 1.15, '凛壁挑衅', 'taunt', 28],
+    ['shade', '雷幕行者', 2, 'astral', 'blade', 415, 65, 7, 1, 0.77, '雷幕折跃', 'blink', 185],
+    ['oracle', '晓冠祭司', 3, 'wild', 'healer', 480, 52, 8, 3, 1, '晨祷回春', 'regen', 60],
+    ['dancer', '赤绡舞者', 3, 'veil', 'blade', 520, 82, 10, 1, 0.8, '赤绡幻步', 'dodge', 2],
+    ['thorn', '荆影猎手', 3, 'wild', 'hunter', 440, 79, 9, 4, 0.88, '缚足荆矢', 'root', 135],
+    ['void', '裂星法师', 4, 'astral', 'mage', 540, 67, 10, 4, 1, '星坠裂阵', 'expose', 120],
+    ['golem', '陨岩巨像', 4, 'astral', 'guard', 890, 70, 25, 1, 1.05, '陨岩震荡', 'stomp', 155],
+    ['ashmed', '炉雀医师', 1, 'ember', 'healer', 320, 36, 6, 3, 1.12, '缝火提神', 'invigorate', 115],
+    ['cinder', '熔冠骑士', 4, 'ember', 'blade', 710, 96, 15, 1, 0.88, '熔锋断愈', 'mortal', 230],
+    ['mistbow', '冰棱射手', 2, 'veil', 'hunter', 385, 63, 6, 4, 1.02, '冰棱狙击', 'aim', 205],
+    ['grove', '藤语者', 2, 'wild', 'mage', 365, 43, 7, 3, 1.12, '藤种地带', 'zone', 44],
+    ['seer', '星灯巫祝', 3, 'astral', 'hex', 455, 56, 8, 3, 1.03, '牵星引线', 'pull', 25],
+    ['stoneguard', '石壳卫', 1, 'stone', 'guard', 510, 35, 14, 1, 1.15, '石壳反震', 'counter', 48],
+    ['stonemed', '岩刻医师', 2, 'stone', 'healer', 420, 43, 11, 3, 1.12, '缀石救援', 'save', 95],
+    ['stonehex', '碑文缚灵', 3, 'stone', 'hex', 485, 54, 10, 3, 1.1, '重碑封咒', 'silence', 95],
+    ['crusher', '裂峰斗士', 3, 'stone', 'blade', 615, 76, 16, 1, 0.94, '崩脊破甲', 'shatter', 205],
+    ['tideguard', '贝壳盾卫', 1, 'tide', 'guard', 475, 38, 16, 1, 1, '贝城共鸣', 'charge', 26],
+    ['tidebow', '潮汐弩手', 2, 'tide', 'hunter', 380, 62, 7, 4, 0.95, '退潮重弩', 'push', 145],
+    ['tidesage', '渊潮咏者', 4, 'tide', 'mage', 530, 65, 9, 4, 1.04, '深潮贯阵', 'column', 185],
   ];
 
   const skills = {
@@ -71,11 +71,10 @@ globalThis.MistData = (() => {
     column: power => `对当前目标所在列的全部敌人各造成 ${power} 点伤害。`,
   };
 
-  const units = Object.fromEntries(roster.map((entry, index) => {
-    const [id, name, cost, faction, role, hp, attack, armor, range, interval, skill, effect, power, color, glyph] = entry;
-    const sheet = index < 12 ? 'roster' : 'roster-expansion';
+  const units = Object.fromEntries(roster.map(entry => {
+    const [id, name, cost, faction, role, hp, attack, armor, range, interval, skill, effect, power] = entry;
     const description = skills[effect](power);
-    return [id, { id, name, cost, faction, role, hp, attack, armor, range, interval, skill, description, effect, power, color, glyph, sheet, index: index % 12 }];
+    return [id, { id, name, cost, faction, role, hp, attack, armor, range, interval, skill, description, effect, power }];
   }));
 
   const rivals = [
