@@ -92,6 +92,11 @@ h1, h2, h3, p { margin: 0; }
 .meter-table thead th { color: var(--muted); font-size: 11px; }
 .meter-table th:not(:first-child), .meter-table .meter-damage, .meter-table .meter-healing { width: 20%; white-space: nowrap; }
 .meter-table .meter-team { background: #242d32; font-size: 11px; }
+.meter-line { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.meter-traits { display: flex; flex-wrap: wrap; gap: 3px 4px; min-width: 0; }
+.meter-trait { display: inline-flex; align-items: center; gap: 2px; padding: 1px 3px; border: 1px solid color-mix(in srgb, var(--trait) 45%, #242d32); border-radius: 4px; background: color-mix(in srgb, var(--trait) 10%, #171b20); color: var(--trait); line-height: 17px; font-weight: 600; }
+.meter-trait.active::before { content: '✓'; font-size: 10px; }
+.meter-trait:hover { border-color: var(--trait); }
 .meter-player { color: #b0e3d5; }
 .meter-enemy { color: #ecc2ad; }
 .meter-table tbody tr + tr + tr { border-top: 1px solid var(--line); }

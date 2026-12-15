@@ -83,14 +83,22 @@
     ].join('');
   }
 
+  function lineupTraits(pieces) {
+    return Object.entries(game.synergy(pieces)).filter(([, value]) => value.count)
+      .sort((a, b) => b[1].level - a[1].level || b[1].count - a[1].count);
+  }
+
+  function traitHint(trait, value) {
+    return value.level ? trait.describe(value.value) : `上阵 ${trait.tiers[0][0]} 种${trait.name}棋子即可激活`;
+  }
+
   function renderTraits() {
-    const synergy = game.synergy(game.allies(state));
-    const entries = Object.entries(synergy).filter(([, value]) => value.count).sort((a, b) => b[1].level - a[1].level || b[1].count - a[1].count);
+    const entries = lineupTraits(game.allies(state));
     ui['trait-total'].textContent = `${entries.filter(([, value]) => value.level).length} 激活`;
     const groups = ['种族', '职业'].map(kind => {
       const rows = entries.filter(([id]) => traits[id].kind === kind).map(([id, value]) => {
         const trait = traits[id];
-        const title = value.level ? trait.describe(value.value) : `上阵 ${trait.tiers[0][0]} 种${trait.name}棋子即可激活`;
+        const title = traitHint(trait, value);
         return `<button type="button" class="trait ${value.level ? 'active' : ''}" data-trait="${id}" title="${title}" style="--trait:${trait.color}">
           <span class="trait-icon" aria-hidden="true">${trait.icon}</span><span class="trait-desc"><strong>${trait.name}</strong>
           <small>${trait.tiers.map(([required]) => `<span class="${value.count >= required ? 'reached' : ''}">${required}</span>`).join('<i></i>')}</small></span>
@@ -253,7 +261,19 @@
     ui.train.firstElementChild.textContent = state.round === 1 ? '第 2 回合开放经验' : '⇧ 经验';
   }
 
-  function renderCombatMeter() {
+  function meterHeading(team, label, pieces) {
+    const badges = lineupTraits(pieces).filter(([, value]) => value.level > 0).map(([id, value]) => {
+      const trait = traits[id];
+      const hint = `${trait.kind} · ${trait.name} ${value.count} 种 · 已激活 · ${trait.describe(value.value)}`;
+      return `<button type="button" class="meter-trait active" data-trait="${id}"
+        style="--trait:${trait.color}" title="${hint}" aria-label="${hint}">${trait.name}<b>${value.count}</b></button>`;
+    }).join('');
+    const markers = badges ? `<div class="meter-traits">${badges}</div>` : '';
+    return `<tr><th scope="rowgroup" colspan="3" class="meter-team meter-${team}">
+      <div class="meter-line">${label}${markers}</div></th></tr>`;
+  }
+
+  function renderCombatMeter({ statsOnly = false } = {}) {
     const live = playback && state.phase === 'combat'
       ? { stats: [...playback.stats.values()], opponent: state.opponent } : null;
     const latest = live ?? state.history.at(-1);
@@ -265,19 +285,27 @@
       return;
     }
     const round = live ? state.round : state.history.length;
-    ui['meter-context'].textContent = wholeMatch ? (live ? '整局累计 · 实时' : '整局累计')
+    ui['meter-context'].textContent = wholeMatch ? `整局${live ? '实时' : '累计'} · 第 ${round} 轮羁绊`
       : `第 ${round} 轮 · ${live ? '实时' : '结算'}`;
     for (const [team, label] of [['enemy', '对手'], ['player', '我方']]) {
       const rows = summary.filter(piece => piece.team === team)
         .sort((a, b) => b.damage - a.damage || a.y - b.y || a.x - b.x || (a.owner ?? 0) - (b.owner ?? 0));
-      const heading = `<tr><th scope="rowgroup" colspan="3" class="meter-team meter-${team}">${label}</th></tr>`;
+      const body = ui[`meter-${team}`];
+      if (statsOnly) {
+        // Keep the buttons in place while live damage and healing reorder the rows.
+        while (body.rows.length > 1) body.deleteRow(-1);
+      } else {
+        // A match total can include several different opponents and formations.
+        const pieces = (latest?.stats ?? []).filter(piece => piece.team === team);
+        body.innerHTML = meterHeading(team, label, pieces);
+      }
       const details = rows.map(piece => {
         const owner = wholeMatch && team === 'enemy' ? ` · ${rivals[piece.owner - 1].name}` : '';
         const slot = `${rankLetters[piece.x]}${piece.y + 1}`;
         return `<tr><th scope="row"><span>${units[piece.type].name}</span><small title="星级与开战站位">${piece.star} 星 · ${slot}${owner}</small></th>
           <td class="meter-damage">${piece.damage.toLocaleString('zh-CN')}</td><td class="meter-healing">${piece.healing.toLocaleString('zh-CN')}</td></tr>`;
       }).join('') || '<tr><td colspan="3" class="meter-empty">无参战棋子</td></tr>';
-      ui[`meter-${team}`].innerHTML = heading + details;
+      body.insertAdjacentHTML('beforeend', details);
     }
   }
 
@@ -429,7 +457,7 @@
     const interval = Math.max(24, 105 / speeds[speedIndex]);
     ui.fighters.style.setProperty('--step', `${interval}ms`);
     playFrame(frame);
-    if (game.tallyCombatStats(playback.stats, frame.events)) renderCombatMeter();
+    if (game.tallyCombatStats(playback.stats, frame.events)) renderCombatMeter({ statsOnly: true });
     timer = setTimeout(step, interval);
   }
 
@@ -475,7 +503,7 @@
       <li><b>布阵</b> · 锁定阵容后可调整场上棋子的站位。对手站位开战时揭晓。「一键整理」根据敌方参战棋子和多种可能站位推演。种族和职业羁绊按上阵的不同棋子计数，取已达成的最高档。</li>
       <li><b>升级</b> · 首轮最多上阵 3 枚。每轮获得 2 经验，第 2 回合起可花 4 金币买 4 经验。${rules.maxLevel} 级时最多上阵 ${rules.maxLevel} 枚棋子。</li>
       <li><b>理财</b> · 每轮基础收入 ${rules.baseIncome} 金币，获胜多 ${rules.winIncome} 金币。每攒 ${rules.interestStep} 金币多 1 利息，最多 ${rules.maxInterest} 利息。连胜和连败奖励为 ${streakTiers}。每轮取最高档，胜负反转时重新累计。锁定可把当前商品留到下一轮。选中己方棋子即可看到出售价格。</li>
-      <li><b>统计</b> · 战斗统计同时显示我方与交战对手每枚棋子的伤害和治疗，可切换本轮和整局。伤害按实际扣血与护盾吸收量计算，治疗按实际回复量计算。</li>
+      <li><b>统计</b> · 双方各自按伤害降序排列。伤害包含护盾吸收量，治疗按实际回复量计算。队名旁只列出开战时已激活的羁绊，数字表示参与该羁绊的棋子种数。点按可查看效果。切到整局后，伤害和治疗累计，羁绊仍取最近一轮。</li>
       <li><b>战斗</b> · 棋子自行移动、攻击并积攒能量施法。超时时比较双方存活棋子的总生命与护盾。战败扣除玩家生命，降到 0 即出局。</li></ul></div>`);
   }
 
