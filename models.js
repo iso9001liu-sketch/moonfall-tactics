@@ -167,21 +167,20 @@ globalThis.Mist3D = (() => {
     renderBattle(performance.now());
   }
 
-  function frame(snapshot, speed) {
+  function frame(snapshot, speed, stepMs) {
     if (preparing) stop();
     if (reduced.matches || !getScene(stage)) {
       if (animation) stop();
       return;
     }
     const time = performance.now();
-    const stepMs = 105 / speed;
     const live = new Set();
     for (const unit of snapshot.units) {
       live.add(unit.id);
       const {x,y,id,type} = unit;
       const f = fighters.get(id) || { x, y, type, yaw:unit.team==='player' ? 0.32 : -.32, phase: x*2.2+y };
       if (x!==f.x || y!==f.y) {
-        f.move = { start:time, x:f.x, y:f.y, ms:stepMs };
+        f.move = { start:time, x:f.x, y:f.y, ms:stepMs, leap:snapshot.leap };
         if (x!==f.x) f.yaw = Math.sign(x-f.x)*.82;
       }
       f.x=x; f.y=y;
@@ -230,11 +229,12 @@ globalThis.Mist3D = (() => {
       const pulse=a&&!f.frozen?Math.sin(Math.PI*Math.min(1,(time-a.start)/a.ms)):0;
       const x=f.x+(m?(1-t)*(m.x-f.x):0)+(a?.x||0)*pulse;
       const y=f.y+(m?(1-t)*(m.y-f.y):0)+(a?.y||0)*pulse;
-      const lift=a?.skill ? 0.052*pulse : 0;
+      const arc=m?.leap ? 4*t*(1-t) : 0;
+      const lift=arc*.68 + (a?.skill ? 0.052*pulse : 0);
       view.draw(f.type,(x+.5)/size,1-(y+(big ? 0.92 : .73)-lift)/size,
-        (big ? 0.83 : .652)*(1-fall)/size,f.yaw+.65*fall,.22,{
+        (big ? 0.83 : .652)*(1-fall)*(1+.19*arc)/size,f.yaw+.65*fall,.22+arc*.35,{
           idle:f.frozen?0:Math.sin(time*.0038+f.phase),
-          walk:Math.sin(t*Math.PI*2), swing:a?.skill?0:pulse, cast:a?.skill?pulse:0,
+          walk:m?.leap ? arc : Math.sin(t*Math.PI*2), swing:a?.skill?0:pulse, cast:a?.skill?pulse:0,
           flash:f.struck?Math.max(0,1-(time-f.struck)/158)*.56:0,ice:f.frozen ? 0.63 : 0,
         });
     }

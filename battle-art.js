@@ -51,6 +51,17 @@ globalThis.MistArt = (() => {
     for (const event of events) {
       const actor = nodes.get(event.actor);
       const target = nodes.get(event.target);
+      if (actor && event.kind === 'leap') {
+        const color = traits[units[actor.dataset.type].faction].color;
+        const ms = 390 / Math.sqrt(speed);
+        if (!modelView) actor.querySelector('.model').animate([
+          { transform: 'none' }, { transform: 'translateY(-65%) scale(1.18)' }, { transform: 'none' },
+        ], { duration: ms });
+        const ring = accent(actor, 'spell', color);
+        ring.style.animationDelay = ms * .9 + 'ms';
+        ring.style.animationFillMode = 'both';
+        continue;
+      }
       if (event.kind === 'heal' && target) accent(target, 'mend', '#94ffb9');
       if (!actor || !target || !['hit', 'skill'].includes(event.kind)) continue;
       const unit = units[actor.dataset.type];

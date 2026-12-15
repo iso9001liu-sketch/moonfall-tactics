@@ -194,21 +194,29 @@ globalThis.MistGame = (() => {
       const reached = traits[id].tiers.filter(([required]) => entry.count >= required);
       entry.level = reached.length;
       entry.value = reached.at(-1)?.[1] ?? 0;
+      entry.teamwide = entry.level === traits[id].tiers.length;
     }
     return result;
   }
 
-  const botTraitScores = Object.fromEntries(Object.entries(traits).map(([id, trait]) => [
-    id, Array.from({ length: rules.maxLevel + 1 }, (_, count) => {
+  // Finishing a trait also benefits slots outside the trait, including duplicate units.
+  const botTraitScores = Array.from({ length: rules.maxLevel + 1 }, (_, size) => {
+    function traitScore(trait, count) {
       const tier = trait.tiers.findLast(([required]) => count >= required);
-      return tier ? 1.5 * count * Math.sqrt(tier[1] / trait.tiers[0][1]) : 0;
-    }),
-  ]));
+      if (!tier) return 0;
+      const coverage = tier === trait.tiers.at(-1) ? 0.65 * (size - count) : 0;
+      return 1.5 * count * Math.sqrt(tier[1] / trait.tiers[0][1]) + coverage;
+    }
+    return Object.fromEntries(Object.entries(traits).map(([id, trait]) => [
+      id, Array.from({ length: size + 1 }, (_, count) => traitScore(trait, count)),
+    ]));
+  });
 
   const botArmy = bot => [...allies(bot), ...bot.bench.filter(Boolean)];
 
   function bestBotLineup(pieces, level, preference) {
     const size = Math.min(pieces.length, level);
+    const scores = botTraitScores[size];
     const choices = pieces.map(piece => {
       const { faction, role, cost, range, hp, attack, interval } = units[piece.type];
       const favored = faction === preference || role === preference;
@@ -235,8 +243,8 @@ globalThis.MistGame = (() => {
         if (!previous) {
           const factionCount = counts[faction]++;
           const roleCount = counts[role]++;
-          bonus = botTraitScores[faction][factionCount + 1] - botTraitScores[faction][factionCount]
-            + botTraitScores[role][roleCount + 1] - botTraitScores[role][roleCount];
+          bonus = scores[faction][factionCount + 1] - scores[faction][factionCount]
+            + scores[role][roleCount + 1] - scores[role][roleCount];
         }
         copies[piece.type] = previous + 1;
         selected.push(piece);
@@ -392,7 +400,8 @@ globalThis.MistGame = (() => {
   function combatant(piece, team, bonuses) {
     const unit = units[piece.type];
     const multiplier = starMultipliers[piece.star];
-    const bonus = trait => unit.faction === trait || unit.role === trait ? bonuses[trait].value : 0;
+    const bonus = trait => bonuses[trait].teamwide || unit.faction === trait || unit.role === trait
+      ? bonuses[trait].value : 0;
     const hp = Math.round(unit.hp * multiplier * (1 + bonus('wild') / 100));
     return {
       ...piece, team, hp, maxHp: hp, range: unit.range,
@@ -401,11 +410,15 @@ globalThis.MistGame = (() => {
       interval: unit.interval * (1 - bonus('hunter') / 100),
       shield: Math.round(hp * bonus('veil') / 100),
       mana: bonus('astral'),
-      power: unit.power * multiplier * (1 + (bonus('mage') + bonus('healer')) / 100),
+      power: unit.power * multiplier,
+      skillDamage: 1 + bonus('mage') / 100,
+      healingReceived: 1 + bonus('healer') / 100,
+      firstCastHeal: bonuses.healer.teamwide,
       spellReduction: bonus('stone') / 100,
       attackMana: combat.attackMana + bonus('tide'),
       critChance: bonus('blade') / 100,
-      slowPower: (bonus('hex') || combat.slowPercent) / 100,
+      curse: bonuses.hex.teamwide,
+      slowPower: (bonus('hex') || (unit.role === 'hex' ? combat.slowPercent : 0)) / 100,
       slow: 0, slowUntil: 0, cooldown: 0, stride: 0,
     };
   }
@@ -434,13 +447,16 @@ globalThis.MistGame = (() => {
     events.push({ kind: 'effect', actor: actor.id, target: target.id, label });
   }
 
-  function hit(actor, target, amount, events, time, magical = true, critical = false) {
-    const reduction = magical ? target.spellReduction : 0;
+  function hit(actor, target, amount, events, time, kind = 'spell', critical = false) {
+    // The smith's follow-up is physical skill damage and inherits the basic attack's critical roll.
+    const magical = kind === 'spell';
+    if (kind !== 'attack') amount *= actor.skillDamage * (1 - target.spellReduction);
     const buff = target.armorBuff?.until > time ? target.armorBuff.amount : 0;
     const shred = target.shatterUntil > time ? 18 : 0;
-    const armor = Math.max(0, target.armor + buff - shred) * (magical ? 0.35 : 1);
+    const curse = target.cursed && target.slowUntil > time ? 0.5 : 1;
+    const armor = Math.max(0, target.armor + buff - shred) * curse * (magical ? 0.35 : 1);
     const exposed = target.exposedUntil > time ? 1.2 : 1;
-    const value = Math.max(1, Math.round(amount * exposed * (1 - reduction) * 100 / (100 + armor)));
+    const value = Math.max(1, Math.round(amount * exposed * 100 / (100 + armor)));
     const healthBefore = target.hp;
     const absorbed = Math.min(target.shield, value);
     target.shield -= absorbed;
@@ -458,7 +474,7 @@ globalThis.MistGame = (() => {
   }
 
   function heal(source, target, amount, events, time) {
-    const healing = target.mortalUntil > time ? amount * 0.4 : amount;
+    const healing = amount * target.healingReceived * (target.mortalUntil > time ? 0.4 : 1);
     const actual = Math.min(target.maxHp - target.hp, Math.round(healing));
     target.hp += actual;
     if (actual) events.push({ kind: 'heal', actor: source.id, target: target.id, amount: actual });
@@ -485,10 +501,75 @@ globalThis.MistGame = (() => {
     return Boolean(landing);
   }
 
+  // Decide eligibility on the untouched opening board. Never pursue another
+  // assassin's vacated square or use a friendly deployment as an enemy target.
+  function openingLeaps(fighters, record) {
+    const jumping = fighters.filter(actor => units[actor.type].role === 'blade' &&
+      !fighters.some(other => other.team !== actor.team && distance(actor, other) <= actor.range));
+    if (!jumping.length) return [];
+    const events = [];
+    const occupied = new Set(fighters.map(p => cell(p.x, p.y)));
+    const teams = ['player', 'enemy'].map(team => ({
+      forward: team === 'player' ? -1 : 1,
+      still: fighters.filter(p => p.team === team && !jumping.includes(p)),
+      movers: jumping.filter(p => p.team === team),
+    }));
+    function land(actor, x, y) {
+      if (record) events.push({ kind: 'leap', actor: actor.id, origin: [actor.x, actor.y], landing: [x, y] });
+      actor.x = x;
+      actor.y = y;
+      occupied.add(cell(x, y));
+    }
+    // With no stationary targets on either side, meet across the centre line.
+    if (teams.every(t => !t.still.length)) {
+      if (teams.some(t => !t.movers.length)) return events;
+      occupied.clear();
+      for (const t of teams) {
+        const lead = t.movers.shift();
+        const middle = (rules.size - 1 + t.forward) / 2;
+        land(lead, middle, middle);
+        t.still.push(lead);
+      }
+    }
+    function deploy(team, targets) {
+      const spots = new Set();
+      for (const target of targets) {
+        for (const [dx, dy] of directions) {
+          const x = target.x + dx, y = target.y + dy;
+          if (x >= 0 && x < rules.size && y >= 0 && y < rules.size && !occupied.has(cell(x, y))) spots.add(cell(x, y));
+        }
+      }
+      for (const actor of team.movers) {
+        let best = -1, score = -Infinity;
+        for (const slot of spots) {
+          const x = slot % rules.size, y = Math.floor(slot / rules.size);
+          // Deepest free row in reach first, then the closest file, with mirrored ties.
+          const value = team.forward * y * rules.size - Math.abs(x - actor.x) + team.forward * x / rules.size;
+          if (value > score) { best = slot; score = value; }
+        }
+        if (best < 0) break;
+        spots.delete(best);
+        land(actor, best % rules.size, Math.floor(best / rules.size));
+      }
+    }
+    for (const [i, team] of teams.entries()) {
+      const other = teams[1 - i];
+      if (other.still.length && team.movers.length) deploy(team, other.still);
+    }
+    // A pure assassin army has already landed. Opposing assassins can now
+    // engage it directly instead of leaping into an empty half of the board.
+    for (const [i, team] of teams.entries()) {
+      const other = teams[1 - i];
+      if (!other.still.length && team.movers.length) deploy(team, other.movers);
+    }
+    return events;
+  }
+
   function slow(actor, target, events, time) {
     if (target.hp <= 0) return;
     target.slow = target.slowUntil > time ? Math.max(target.slow, actor.slowPower) : actor.slowPower;
     target.slowUntil = time + combat.slowSeconds;
+    target.cursed = actor.curse;
     effect(actor, target, '减速', events);
   }
 
@@ -513,15 +594,18 @@ globalThis.MistGame = (() => {
     const farthest = pieces => pieces.reduce((far, piece) => distance(actor, piece) > distance(actor, far) ? piece : far);
     const strike = piece => hit(actor, piece, actor.power, events, time);
     const note = (piece, label) => effect(actor, piece, label, events);
+    let slowTarget = target;
 
     switch (unit.effect) {
-      case 'rally':
-        for (const friend of friends().filter(piece => distance(actor, piece) <= 1)) {
+      case 'rally': {
+        const nearby = friends().filter(piece => piece !== actor && distance(actor, piece) <= 1).slice(0, 2);
+        for (const friend of [actor, ...nearby]) {
           friend.shield += Math.round(actor.power);
           show(friend);
           note(friend, '护盾');
         }
         break;
+      }
       case 'mark':
         target.mark = { source: actor.id, team: actor.team, hits: 3, power: actor.power, until: time + 5 };
         note(target, '标记');
@@ -557,9 +641,10 @@ globalThis.MistGame = (() => {
         const enemy = farthest(foes());
         const landing = freeNeighbors(enemy, fighters).sort((a, b) => distance(actor, a) - distance(actor, b))[0];
         if (landing) Object.assign(actor, landing);
-        show(landing ? enemy : target);
+        slowTarget = landing ? enemy : target;
+        show(slowTarget);
         if (record) action.landing = location(actor);
-        strike(landing ? enemy : target);
+        strike(slowTarget);
         break;
       }
       case 'regen':
@@ -610,6 +695,7 @@ globalThis.MistGame = (() => {
         break;
       case 'aim': {
         const enemy = farthest(foes().filter(piece => distance(actor, piece) <= actor.range));
+        slowTarget = enemy;
         show(enemy);
         actor.aim = { target: enemy.id, ready: time + 0.8 };
         note(enemy, '被瞄准');
@@ -630,7 +716,6 @@ globalThis.MistGame = (() => {
         target.mana -= drain;
         if (moved) note(target, '牵引');
         if (drain) note(target, `能量 −${drain}`);
-        slow(actor, target, events, time);
         break;
       }
       case 'counter':
@@ -651,7 +736,6 @@ globalThis.MistGame = (() => {
         if (target.hp > 0) {
           target.silencedUntil = time + 1.6;
           note(target, '沉默');
-          slow(actor, target, events, time);
         }
         break;
       case 'shatter':
@@ -663,7 +747,7 @@ globalThis.MistGame = (() => {
         break;
       case 'charge':
         for (const friend of friends().filter(piece => piece !== actor && distance(actor, piece) <= 2)
-          .sort((a, b) => b.mana - a.mana).slice(0, 3)) {
+          .sort((a, b) => b.mana - a.mana).slice(0, 2)) {
           show(friend);
           grantMana(actor, friend, unit.power, events);
         }
@@ -675,6 +759,20 @@ globalThis.MistGame = (() => {
       case 'column':
         for (const enemy of foes().filter(piece => piece.x === target.x)) strike(enemy);
         break;
+    }
+    if (actor.firstCastHeal) {
+      actor.firstCastHeal = false;
+      const friend = friends()[0];
+      heal(actor, friend, friend.maxHp * combat.firstCastHeal / 100, events, time);
+    }
+    // Curses trigger once per cast, including support spells, never per damage tick.
+    if (actor.slowPower) {
+      slow(actor, slowTarget, events, time);
+      if (actor.curse) {
+        const neighbor = cluster(slowTarget).filter(piece => piece !== slowTarget)
+          .sort((a, b) => b.armor - a.armor)[0];
+        if (neighbor) slow(actor, neighbor, events, time);
+      }
     }
   }
 
@@ -689,8 +787,8 @@ globalThis.MistGame = (() => {
     }
     const critical = actor.critChance > 0 && random(rng) < actor.critChance;
     const power = actor.attack * (critical ? combat.critMultiplier : 1);
-    hit(actor, target, power, events, time, false, critical);
-    if (followup && target.hp > 0) hit(actor, target, power * units[actor.type].power / 100, events, time, false, critical);
+    hit(actor, target, power, events, time, 'attack', critical);
+    if (followup && target.hp > 0) hit(actor, target, power * units[actor.type].power / 100, events, time, 'followup', critical);
     const mark = target.mark;
     if (target.hp > 0 && mark?.until > time && mark.team === actor.team) {
       target.mark = mark.hits > 1 ? { ...mark, hits: mark.hits - 1 } : null;
@@ -783,6 +881,8 @@ globalThis.MistGame = (() => {
       events, time,
     });
     const frames = record ? [snapshot([], 0)] : [];
+    const leaps = openingLeaps(fighters, record);
+    if (leaps.length) frames.push({ ...snapshot(leaps, 0), leap: true });
     let elapsed = 0;
     for (let step = 1; step <= Math.ceil(rules.timeLimit / tick); step++) {
       elapsed = step * tick;
@@ -848,21 +948,22 @@ globalThis.MistGame = (() => {
   }
 
   const formationPatterns = [
-    { lanes: [3, 4, 2, 5, 1, 6, 0, 7], back: 6 },
+    { lanes: [3, 4, 2, 5, 1, 6, 0, 7], back: 6, flank: true },
     { lanes: [4, 3, 5, 2, 6, 1, 7, 0], back: 5 },
-    { lanes: [0, 1, 2, 3, 4, 5, 6, 7], back: 7 },
+    { lanes: [0, 1, 2, 3, 4, 5, 6, 7], back: 7, flank: true },
     { lanes: [7, 6, 5, 4, 3, 2, 1, 0], back: 7 },
-    { lanes: [1, 6, 0, 7, 2, 5, 3, 4], back: 6 },
+    { lanes: [1, 6, 0, 7, 2, 5, 3, 4], back: 6, flank: true },
     { lanes: [6, 1, 7, 0, 5, 2, 4, 3], back: 7 },
   ];
 
-  function formationBoard(roster, { lanes, back }) {
+  function formationBoard(roster, { lanes, back, flank }) {
     const board = Array(rules.size ** 2).fill(null);
     const used = [0, 0];
     const ordered = [...roster].sort((a, b) =>
       units[b.type].hp * starMultipliers[b.star] - units[a.type].hp * starMultipliers[a.star]);
     for (const piece of ordered) {
-      const ranged = Number(units[piece.type].range > 1);
+      const unit = units[piece.type];
+      const ranged = Number(unit.range > 1 || (flank && unit.role === 'blade'));
       board[cell(lanes[used[ranged]++], ranged ? back : rules.firstPlayerRow)] = piece;
     }
     return board;
