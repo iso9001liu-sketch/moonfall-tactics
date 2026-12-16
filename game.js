@@ -1,5 +1,5 @@
 (() => {
-  const { traits, units, rivals, rules } = MistData;
+  const { traits, units, rivals, rules, starMultipliers, describeSkill } = MistData;
   const game = MistGame;
   const byId = id => document.getElementById(id);
   const saveKey = 'mistbound-match-v2';
@@ -127,10 +127,10 @@
       return;
     }
     const unit = units[piece.type];
-    const multiplier = [0, 1, 1.68, 2.75][piece.star];
+    const multiplier = starMultipliers[piece.star];
     ui.inspector.innerHTML = `<div class="inspect-title" style="${heraldry(unit)}">${figureButton(unit)}<div><h2>${unit.name}</h2><span>${'★'.repeat(piece.star)} <small>${traits[unit.faction].name} · ${traits[unit.role].name}</small></span></div></div>
       <div class="inspect-stats"><span title="基础生命">♡ ${Math.round(unit.hp * multiplier)}</span><span title="基础攻击">⚔ ${Math.round(unit.attack * multiplier)}</span><span title="射程">◎ ${unit.range}</span></div>
-      <div class="inspect-skill"><b>${unit.skill}</b><p>${unit.description}</p></div>`;
+      <div class="inspect-skill"><b>${unit.skill} · ${piece.star} 星</b><p>${describeSkill(unit, piece.star)}</p></div>`;
   }
 
   function samePosition(a, b) {
@@ -439,7 +439,7 @@
       } else if (target) {
         const flash = document.createElement('span');
         flash.className = `hit-value ${event.magical ? 'magic' : ''} ${event.kind === 'heal' ? 'heal' : ''} ${event.critical ? 'critical' : ''} ${event.kind === 'effect' ? 'effect' : ''}`;
-        const prefix = event.critical ? '暴击 ' : event.kind === 'heal' ? '+' : '';
+        const prefix = event.guarded ? '抗暴 ' : event.critical ? '暴击 ' : event.kind === 'heal' ? '+' : '';
         flash.textContent = event.label ?? `${prefix}${event.amount}`;
         target.append(flash);
         setTimeout(() => flash.remove(), 450);
@@ -518,7 +518,8 @@
       <ul><li><b>招募</b> · 每人开局随机获发两枚不同的 1 费棋子。商店从 3 级只出 1 费开始，4、5、6 级分别解锁 2、3、4 费。当前等级决定新商品的概率。凑齐 3 枚同星同名棋子会自动升星，最高 3 星。</li>
       <li><b>布阵</b> · 锁定阵容后可调整场上棋子的站位。对手站位开战时揭晓。「一键整理」根据敌方参战棋子和多种可能站位推演。</li>
       <li><b>羁绊</b> · 种族和职业羁绊按上阵的不同棋子计数，同名棋子只算一次。每个羁绊只取已达成的最高档。满级前仅对应成员受益，满级后对全队生效。</li>
-      <li><b>迅刃</b> · ${traits.blade.passive} 若所有落点都被占用，则正常移动。突袭不消耗能量。</li>
+      <li><b>迅刃</b> · ${traits.blade.passive} 若所有落点都被占用，则正常移动。突袭不消耗能量。满级后全队每枚棋子的首次普攻必定暴击。</li>
+      <li>${traits.blade.counter}</li>
       <li><b>升级</b> · 首轮最多上阵 3 枚。每轮获得 2 经验，第 2 回合起可花 4 金币买 4 经验。${rules.maxLevel} 级时最多上阵 ${rules.maxLevel} 枚棋子。</li>
       <li><b>理财</b> · 每轮基础收入 ${rules.baseIncome} 金币，获胜多 ${rules.winIncome} 金币。每攒 ${rules.interestStep} 金币多 1 利息，最多 ${rules.maxInterest} 利息。连胜和连败奖励为 ${streakTiers}。每轮取最高档，胜负反转时重新累计。锁定可把当前商品留到下一轮。选中己方棋子即可看到出售价格。</li>
       <li><b>统计</b> · 双方各自按伤害降序排列。伤害包含护盾吸收量，治疗按实际回复量计算。队名旁只列出开战时已激活的羁绊，数字表示参与该羁绊的棋子种数。点按可查看效果。切到整局后，伤害和治疗累计，羁绊仍取最近一轮。</li>
@@ -544,7 +545,7 @@
       <div class="figure-details">
         <p>${faction.icon} ${faction.name} · ${traits[unit.role].name} · ${unit.cost} 费</p>
         <h2 id="figure-name">${unit.name}</h2>
-        <b>${unit.skill}</b><p>${unit.description}</p>
+        <b>${unit.skill} · 1 星 → 2 星 → 3 星</b><p>${describeSkill(unit)}</p>
       </div>
       ${browse ? `<div class="figure-nav"><button type="button" class="quiet" data-figure="${list[(index + list.length - 1) % list.length]}" aria-label="上一个角色">‹</button>
         <span>${index + 1} / ${list.length}</span><button type="button" class="quiet" data-figure="${list[(index + 1) % list.length]}" aria-label="下一个角色">›</button></div>` : ''}
@@ -577,7 +578,7 @@
   function renderCodexRoster() {
     const { faction, role } = codexFilter;
     const matches = Object.values(units).filter(unit => (!faction || unit.faction === faction) && (!role || unit.role === role));
-    byId('codex-count').textContent = `共 ${matches.length} 枚棋子${matches.length ? ' · 点人物查看模型和技能演示' : ''}`;
+    byId('codex-count').textContent = `共 ${matches.length} 枚棋子${matches.length ? ' · 技能数值按 1 星 → 2 星 → 3 星排列 · 点人物查看演示' : ''}`;
     byId('codex-effects').innerHTML = [faction, role].filter(Boolean).map(id => {
       const trait = traits[id];
       return `<details><summary style="--trait:${trait.color}">${trait.name}效果 · ${trait.tiers.at(-1)[0]} 种时全队生效</summary><ul>${traitTierItems(trait)}</ul></details>`;
@@ -585,7 +586,7 @@
     const roster = [1, 2, 3, 4].map(cost => {
       const list = matches.filter(unit => unit.cost === cost);
       if (!list.length) return '';
-      const cards = list.map(unit => `<article class="codex-card tier-${unit.cost}" style="${heraldry(unit)}">${figureButton(unit)}<div><h4>${unit.name}</h4><p>${traits[unit.faction].name} · ${traits[unit.role].name}</p><small>${unit.skill} · ${unit.description}</small></div></article>`).join('');
+      const cards = list.map(unit => `<article class="codex-card tier-${unit.cost}" style="${heraldry(unit)}">${figureButton(unit)}<div><h4>${unit.name}</h4><p>${traits[unit.faction].name} · ${traits[unit.role].name}</p><small>${unit.skill} · ${describeSkill(unit)}</small></div></article>`).join('');
       return `<section class="codex-tier tier-${cost}"><h3>${cost} 费 · ${list.length} 枚</h3><div class="codex-grid">${cards}</div></section>`;
     }).join('');
     byId('codex-roster').innerHTML = roster || '<p class="codex-empty">当前组合没有符合条件的棋子。再点一次已选羁绊可取消。</p>';
@@ -603,7 +604,8 @@
 
   function traitTierItems(trait) {
     const passive = trait.passive ? `<li>${trait.passive}</li>` : '';
-    return passive + trait.tiers.map(([required, value], index) => `<li><b>${required} 种</b> · ${traitEffect(trait, index + 1, value)}</li>`).join('');
+    const tiers = trait.tiers.map(([required, value], index) => `<li><b>${required} 种</b> · ${traitEffect(trait, index + 1, value)}</li>`).join('');
+    return passive + tiers + (trait.counter ? `<li>${trait.counter}</li>` : '');
   }
 
   function showTrait(id) {

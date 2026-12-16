@@ -1,10 +1,9 @@
 /* 招募和战斗规则。该文件不依赖 DOM，可在 Node 中直接运行。 */
 globalThis.MistGame = (() => {
-  const { traits, units, rivals, rules, combat } = MistData;
+  const { traits, units, rivals, rules, combat, critGuard, starMultipliers } = MistData;
   const roster = Object.values(units);
   const tiers = [1, 2, 3, 4].map(cost => roster.filter(unit => unit.cost === cost));
   const directions = [[0, 1], [-1, 0], [1, 0], [0, -1], [-1, 1], [1, 1], [-1, -1], [1, -1]];
-  const starMultipliers = [0, 1, 1.68, 2.75];
   const tick = 0.16;
   const cell = (x, y) => y * rules.size + x;
   const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -403,6 +402,7 @@ globalThis.MistGame = (() => {
     const bonus = trait => bonuses[trait].teamwide || unit.faction === trait || unit.role === trait
       ? bonuses[trait].value : 0;
     const hp = Math.round(unit.hp * multiplier * (1 + bonus('wild') / 100));
+    const critChance = bonus('blade') / 100;
     return {
       ...piece, team, hp, maxHp: hp, range: unit.range,
       attack: unit.attack * multiplier * (1 + bonus('ember') / 100),
@@ -410,13 +410,15 @@ globalThis.MistGame = (() => {
       interval: unit.interval * (1 - bonus('hunter') / 100),
       shield: Math.round(hp * bonus('veil') / 100),
       mana: bonus('astral'),
-      power: unit.power * multiplier,
+      power: unit.skillPowers[piece.star],
       skillDamage: 1 + bonus('mage') / 100,
       healingReceived: 1 + bonus('healer') / 100,
       firstCastHeal: bonuses.healer.teamwide,
       spellReduction: bonus('stone') / 100,
       attackMana: combat.attackMana + bonus('tide'),
-      critChance: bonus('blade') / 100,
+      critChance,
+      critMultiplier: critChance ? traits.blade.tiers[bonuses.blade.level - 1][2] / 100 : 1,
+      firstAttackCrit: bonuses.blade.teamwide,
       curse: bonuses.hex.teamwide,
       slowPower: (bonus('hex') || (unit.role === 'hex' ? combat.slowPercent : 0)) / 100,
       slow: 0, slowUntil: 0, cooldown: 0, stride: 0,
@@ -455,6 +457,8 @@ globalThis.MistGame = (() => {
     const shred = target.shatterUntil > time ? 18 : 0;
     const curse = target.cursed && target.slowUntil > time ? 0.5 : 1;
     const armor = Math.max(0, target.armor + buff - shred) * curse * (magical ? 0.35 : 1);
+    const guarded = critical && armor >= critGuard.armor;
+    if (critical) amount *= 1 + (actor.critMultiplier - 1) * (guarded ? 1 - critGuard.reduction / 100 : 1);
     const exposed = target.exposedUntil > time ? 1.2 : 1;
     const value = Math.max(1, Math.round(amount * exposed * 100 / (100 + armor)));
     const healthBefore = target.hp;
@@ -470,7 +474,7 @@ globalThis.MistGame = (() => {
     }
     target.mana = Math.min(100, target.mana + 8);
     const damage = absorbed + healthBefore - target.hp;
-    events.push({ kind: 'hit', actor: actor.id, target: target.id, amount: value, damage, magical, critical });
+    events.push({ kind: 'hit', actor: actor.id, target: target.id, amount: value, damage, magical, critical, guarded });
   }
 
   function heal(source, target, amount, events, time) {
@@ -626,12 +630,12 @@ globalThis.MistGame = (() => {
         show(friend);
         [actor.x, friend.x] = [friend.x, actor.x];
         [actor.y, friend.y] = [friend.y, actor.y];
-        friend.armorBuff = { amount: unit.power, until: time + 3 };
+        friend.armorBuff = { amount: actor.power, until: time + 3 };
         note(friend, '援护');
         break;
       }
       case 'taunt':
-        actor.armorBuff = { amount: unit.power, until: time + 2.4 };
+        actor.armorBuff = { amount: actor.power, until: time + 2.4 };
         for (const enemy of foes().filter(piece => distance(actor, piece) <= 2)) {
           enemy.taunt = { source: actor.id, until: time + 2.4 };
           note(enemy, '挑衅');
@@ -655,7 +659,7 @@ globalThis.MistGame = (() => {
         }
         break;
       case 'dodge':
-        actor.dodge = { charges: unit.power, until: time + 3 };
+        actor.dodge = { charges: actor.power, until: time + 3 };
         note(actor, '闪避');
         break;
       case 'root':
@@ -712,7 +716,7 @@ globalThis.MistGame = (() => {
       }
       case 'pull': {
         const moved = displace(actor, target, fighters, -1);
-        const drain = Math.min(target.mana, unit.power);
+        const drain = Math.min(target.mana, actor.power);
         target.mana -= drain;
         if (moved) note(target, '牵引');
         if (drain) note(target, `能量 −${drain}`);
@@ -749,7 +753,7 @@ globalThis.MistGame = (() => {
         for (const friend of friends().filter(piece => piece !== actor && distance(actor, piece) <= 2)
           .sort((a, b) => b.mana - a.mana).slice(0, 2)) {
           show(friend);
-          grantMana(actor, friend, unit.power, events);
+          grantMana(actor, friend, actor.power, events);
         }
         break;
       case 'push':
@@ -780,15 +784,17 @@ globalThis.MistGame = (() => {
     actor.mana = Math.min(100, actor.mana + actor.attackMana);
     const followup = actor.followups > 0;
     if (followup) actor.followups--;
+    const guaranteed = actor.firstAttackCrit;
+    actor.firstAttackCrit = false;
     if (target.dodge?.until > time && target.dodge.charges > 0) {
       target.dodge = { ...target.dodge, charges: target.dodge.charges - 1 };
       effect(target, target, '闪避', events);
       return;
     }
-    const critical = actor.critChance > 0 && random(rng) < actor.critChance;
-    const power = actor.attack * (critical ? combat.critMultiplier : 1);
+    const critical = guaranteed || (actor.critChance > 0 && random(rng) < actor.critChance);
+    const power = actor.attack;
     hit(actor, target, power, events, time, 'attack', critical);
-    if (followup && target.hp > 0) hit(actor, target, power * units[actor.type].power / 100, events, time, 'followup', critical);
+    if (followup && target.hp > 0) hit(actor, target, power * actor.power / 100, events, time, 'followup', critical);
     const mark = target.mark;
     if (target.hp > 0 && mark?.until > time && mark.team === actor.team) {
       target.mark = mark.hits > 1 ? { ...mark, hits: mark.hits - 1 } : null;

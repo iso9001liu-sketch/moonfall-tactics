@@ -1,6 +1,8 @@
 /* 阵容、羁绊和电脑玩家偏好。模型缩略图按棋子 id 存放在 assets/models 下。 */
 globalThis.MistData = (() => {
-  const combat = { attackMana: 22, critMultiplier: 1.5, slowPercent: 25, slowSeconds: 3, firstCastHeal: 7 };
+  const starMultipliers = [0, 1, 1.68, 2.75];
+  const combat = { attackMana: 22, slowPercent: 25, slowSeconds: 3, firstCastHeal: 7 };
+  const critGuard = { armor: 7, reduction: 85 };
 
   const traits = {
     ember: { name: '烬盟', kind: '种族', icon: '✶', color: '#ffae85', banner: '#c73820', tiers: [[2, 6], [3, 10], [5, 14]], describe: value => `攻击力 +${value}%` },
@@ -10,7 +12,14 @@ globalThis.MistData = (() => {
     stone: { name: '岩裔', kind: '种族', icon: '⬢', color: '#f4cc84', banner: '#ca8d31', tiers: [[2, 16], [4, 40]], describe: value => `受到的技能伤害 −${value}%` },
     tide: { name: '潮裔', kind: '种族', icon: '≈', color: '#83eee1', banner: '#159f9c', tiers: [[2, 3], [3, 9]], describe: value => `每次普攻额外获得 ${value} 点能量` },
     guard: { name: '壁卫', kind: '职业', icon: '⬟', color: '#dfba79', tiers: [[2, 3], [4, 5], [6, 8]], describe: value => `护甲 +${value}` },
-    blade: { name: '迅刃', kind: '职业', icon: '⚔', color: '#eca7a0', tiers: [[2, 8], [3, 14], [5, 21]], describe: value => `普攻有 ${value}% 概率暴击，造成 ${combat.critMultiplier} 倍伤害`,
+    // 每档依次为所需种数、普攻暴击率（%）、暴击总伤害（%）。
+    blade: { name: '迅刃', kind: '职业', icon: '⚔', color: '#eca7a0', tiers: [[2, 15, 180], [3, 20, 220], [5, 25, 300]],
+      counter: `抗暴 · 有效护甲达到 ${critGuard.armor} 点时，抵消暴击额外伤害的 ${critGuard.reduction}%。破甲可解除抗暴。`,
+      describe(value) {
+        const tier = this.tiers.find(t => t[1] === value);
+        const opener = tier === this.tiers.at(-1) ? '每枚棋子首次普攻必定暴击，之后' : '';
+        return `${opener}普攻有 ${value}% 概率暴击，暴击伤害为 ${tier[2]}%`;
+      },
       passive: '开场突袭 · 迅刃开局若打不到敌人，会跳到能立即攻击的最靠后敌方空格。单枚也能触发。' },
     hunter: { name: '游猎', kind: '职业', icon: '➶', color: '#a6cf96', tiers: [[2, 6], [4, 14]], describe: value => `普攻与施法间隔缩短 ${value}%` },
     mage: { name: '术士', kind: '职业', icon: '✧', color: '#baa9ef', tiers: [[2, 9], [4, 24]], describe: value => `技能伤害 +${value}%` },
@@ -22,12 +31,12 @@ globalThis.MistData = (() => {
     ['warden', '铜铠守卫', 1, 'ember', 'guard', 455, 36, 18, 1, 1.1, '铜壁号令', 'rally', 51],
     ['ranger', '灰羽斥候', 1, 'ember', 'hunter', 315, 44, 5, 3, 1, '伏羽标记', 'mark', 120],
     ['frost', '雪语巫师', 2, 'veil', 'mage', 390, 54, 5, 3, 0.99, '霜环停步', 'freeze', 85],
-    ['smith', '烬炉斗士', 2, 'ember', 'blade', 490, 59, 10, 1, 0.91, '烈炉连斩', 'combo', 55],
-    ['lancer', '苔纹枪士', 1, 'wild', 'guard', 470, 46, 15, 1, 1, '森槲援护', 'rescue', 22],
-    ['sentinel', '凛铁卫士', 2, 'veil', 'guard', 590, 47, 22, 1, 1.12, '凛壁挑衅', 'taunt', 24],
+    ['smith', '烬炉斗士', 2, 'ember', 'blade', 490, 59, 10, 1, 0.91, '烈炉连斩', 'combo', [55, 70, 90]],
+    ['lancer', '苔纹枪士', 1, 'wild', 'guard', 470, 46, 15, 1, 1, '森槲援护', 'rescue', [22, 32, 45]],
+    ['sentinel', '凛铁卫士', 2, 'veil', 'guard', 590, 47, 22, 1, 1.12, '凛壁挑衅', 'taunt', [24, 36, 50]],
     ['shade', '雷幕行者', 2, 'astral', 'blade', 420, 65, 7, 1, 0.8, '雷幕折跃', 'blink', 172],
     ['oracle', '晓冠祭司', 3, 'wild', 'healer', 500, 63, 8, 3, 1.03, '晨祷回春', 'regen', 70],
-    ['dancer', '赤绡舞者', 3, 'veil', 'blade', 520, 73, 10, 1, 0.85, '赤绡幻步', 'dodge', 2],
+    ['dancer', '赤绡舞者', 3, 'veil', 'blade', 520, 73, 10, 1, 0.85, '赤绡幻步', 'dodge', [2, 3, 4]],
     ['thorn', '荆影猎手', 3, 'wild', 'hunter', 445, 68, 9, 4, 0.97, '缚足荆矢', 'root', 132],
     ['void', '裂星法师', 4, 'astral', 'mage', 570, 78, 10, 4, 0.92, '星坠裂阵', 'expose', 132],
     ['golem', '陨岩巨像', 4, 'astral', 'guard', 790, 65, 21, 1, 1.05, '陨岩震荡', 'stomp', 145],
@@ -35,12 +44,12 @@ globalThis.MistData = (() => {
     ['cinder', '熔冠骑士', 4, 'ember', 'blade', 630, 83, 15, 1, 0.96, '熔锋断愈', 'mortal', 215],
     ['mistbow', '冰棱射手', 2, 'veil', 'hunter', 385, 58, 6, 4, 1.04, '冰棱狙击', 'aim', 195],
     ['grove', '藤语者', 2, 'wild', 'mage', 390, 54, 7, 3, 1, '藤种地带', 'zone', 50],
-    ['seer', '星灯巫祝', 3, 'astral', 'hex', 515, 76, 8, 3, 0.88, '牵星引线', 'pull', 40],
+    ['seer', '星灯巫祝', 3, 'astral', 'hex', 515, 76, 8, 3, 0.88, '牵星引线', 'pull', [40, 55, 70]],
     ['stoneguard', '石壳卫', 1, 'stone', 'guard', 505, 41, 14, 1, 1.13, '石壳反震', 'counter', 48],
     ['stonemed', '岩刻医师', 2, 'stone', 'healer', 440, 52, 11, 3, 1, '缀石救援', 'save', 118],
     ['stonehex', '碑文缚灵', 3, 'stone', 'hex', 505, 65, 10, 3, 0.96, '重碑封咒', 'silence', 100],
     ['crusher', '裂峰斗士', 3, 'stone', 'blade', 565, 69, 16, 1, 0.98, '崩脊破甲', 'shatter', 120],
-    ['tideguard', '贝壳盾卫', 1, 'tide', 'guard', 500, 45, 16, 1, 1, '贝城共鸣', 'charge', 23],
+    ['tideguard', '贝壳盾卫', 1, 'tide', 'guard', 500, 45, 16, 1, 1, '贝城共鸣', 'charge', [23, 30, 38]],
     ['tidebow', '潮汐弩手', 2, 'tide', 'hunter', 385, 57, 7, 4, 1.04, '退潮重弩', 'push', 135],
     ['tidesage', '渊潮咏者', 4, 'tide', 'mage', 565, 80, 9, 4, 0.95, '深潮贯阵', 'column', 190],
   ];
@@ -49,7 +58,7 @@ globalThis.MistData = (() => {
     rally: power => `为自身和相邻生命比例最低的至多 2 名友军各提供 ${power} 点护盾。`,
     mark: power => `标记目标 5 秒。被我方命中 3 次普攻后，标记引爆，造成 ${power} 点额外伤害。`,
     freeze: power => `对目标及相邻敌人各造成 ${power} 点伤害，并冻结 0.8 秒。`,
-    combo: power => `接下来 3 次普攻追加一次追砍，追砍造成当次普攻 ${power}% 的伤害，并沿用该次暴击结果。`,
+    combo: power => `接下来 3 次普攻各追加一次追砍，追砍造成当次普攻 ${power} 的伤害，并沿用该次暴击结果。`,
     rescue: power => `与生命比例最低的其他友军换位，并为其增加 ${power} 点护甲，持续 3 秒。独自作战时为自身加甲。`,
     taunt: power => `挑衅两格内的敌人，使他们优先攻击自己。自身获得 ${power} 点护甲，两项效果持续 2.4 秒。`,
     blink: power => `折跃到最远敌人身旁的空格并造成 ${power} 点伤害。无可用落点时攻击当前目标。`,
@@ -72,10 +81,19 @@ globalThis.MistData = (() => {
     column: power => `对当前目标所在列的全部敌人各造成 ${power} 点伤害。`,
   };
 
+  function describeSkill(unit, star) {
+    const format = n => Math.round(n) + (unit.effect === 'combo' ? '%' : '');
+    const value = star ? format(unit.skillPowers[star]) : unit.skillPowers.slice(1).map(format).join('→');
+    const passive = traits[unit.role].passive;
+    return skills[unit.effect](value) + (passive ? ' ' + passive : '');
+  }
+
   const units = Object.fromEntries(roster.map(entry => {
-    const [id, name, cost, faction, role, hp, attack, armor, range, interval, skill, effect, power] = entry;
-    const description = skills[effect](power) + (traits[role].passive ? ' ' + traits[role].passive : '');
-    return [id, { id, name, cost, faction, role, hp, attack, armor, range, interval, skill, description, effect, power }];
+    const [id, name, cost, faction, role, hp, attack, armor, range, interval, skill, effect, scaling] = entry;
+    // Fixed progressions for utility skills and percentages. Keep full precision until combat resolves.
+    const skillPowers = Array.isArray(scaling) ? [0, ...scaling] : starMultipliers.map(multiplier => scaling * multiplier);
+    const unit = { id, name, cost, faction, role, hp, attack, armor, range, interval, skill, effect, skillPowers, power: skillPowers[1] };
+    return [id, { ...unit, description: describeSkill(unit, 1) }];
   }));
 
   const rivals = [
@@ -110,5 +128,5 @@ globalThis.MistData = (() => {
     },
   };
 
-  return { traits, units, rivals, rules, combat };
+  return { traits, units, rivals, rules, combat, critGuard, starMultipliers, describeSkill };
 })();
