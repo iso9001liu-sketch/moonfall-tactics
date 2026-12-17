@@ -90,7 +90,11 @@ function finals() {
       const core = roster.filter(u => u.role === id || u.faction === id);
       const pool = roster.filter(u => !core.includes(u));
       const builds = [];
+      const threshold = traits[id].tiers.at(-1)[0];
+      // 迅刃和灵医的可选棋子多于最高档所需种数，枚举每种合法核心组合。
       function fill(group, start, budget) {
+        const pickingCore = group.length < threshold;
+        const list = pickingCore ? core : pool;
         const needed = 8 - group.length;
         if (budget < needed || budget > needed * 4) return;
         if (!needed) {
@@ -98,10 +102,13 @@ function finals() {
           if (melee >= 2 && melee <= 6) builds.push(group);
           return;
         }
-        for (let i = start; i <= pool.length - needed; i++) fill([...group, pool[i]], i + 1, budget - pool[i].cost);
+        const remaining = pickingCore ? threshold - group.length : needed;
+        for (let i = start; i <= list.length - remaining; i++) {
+          fill([...group, list[i]], pickingCore && remaining === 1 ? 0 : i + 1, budget - list[i].cost);
+        }
       }
-      fill(core, 0, cost - core.reduce((s, u) => s + u.cost, 0));
-      if (!builds.length || core.length !== traits[id].tiers.at(-1)[0]) throw Error('Check available builds for ' + key);
+      fill([], 0, cost);
+      if (!builds.length) throw Error('Check available builds for ' + key);
       cache.set(key, builds);
     }
     const choices = cache.get(key);

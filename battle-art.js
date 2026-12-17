@@ -96,5 +96,54 @@ globalThis.MistArt = (() => {
       ], { duration: duration * 0.55, delay: duration * (melee ? 0.2 : 0.48) });
     }
   }
-  return { position, effects };
+  function health(node, hp) {
+    const bar = node.querySelector('.fighter-health');
+    if (bar.dataset.hp === String(hp)) return;
+    const maxHp = Number(bar.dataset.max);
+    const previous = Number(bar.dataset.hp);
+    bar.dataset.hp = hp;
+    bar.querySelector('.hp-current').textContent = hp;
+    bar.style.setProperty('--hp', (100 * hp / maxHp) + '%');
+    bar.classList.toggle('recovering', hp > previous);
+    bar.classList.toggle('wounded', hp > 0 && hp <= maxHp * .25);
+  }
+
+  // 合并同一帧内的连击，护盾、实际掉血和治疗各自计数，避免多条飘字叠在一起。
+  function feedback(nodes, events, speed) {
+    const changes = new Map();
+    for (const e of events) {
+      const node = nodes.get(e.target);
+      if (!node || !['hit', 'heal', 'effect'].includes(e.kind)) continue;
+      if (!changes.has(node)) changes.set(node, { lost:0, gained:0, blocked:0 });
+      const change = changes.get(node);
+      if (e.kind === 'effect') change.label = e.label;
+      if (e.kind === 'heal') change.gained += e.amount;
+      if (e.kind === 'hit') {
+        change.lost += e.damage - e.absorbed;
+        change.blocked += e.absorbed;
+        change.critical ||= e.critical;
+        change.guarded ||= e.guarded;
+        change.magical ||= e.magical;
+      }
+    }
+    for (const [node, change] of changes) {
+      const { lost, gained, blocked, critical, guarded, magical, label } = change;
+      const flash = (kind, value, lane) => {
+        node.querySelector('.hit-value.' + lane)?.remove();
+        const el = document.createElement('span');
+        el.className = 'hit-value ' + lane + ' ' + kind;
+        el.textContent = value;
+        const duration = Math.round(540 / Math.sqrt(speed));
+        el.style.animationDuration = duration + 'ms';
+        node.append(el);
+        setTimeout(() => el.remove(), duration);
+      };
+      const prefix = guarded ? '抗暴 ' : critical ? '暴击 ' : '';
+      if (lost) flash(critical ? 'critical' : magical ? 'magic' : '', prefix + '−' + lost, 'loss');
+      if (blocked) flash('shield-hit', (lost ? '' : prefix) + '盾−' + blocked, 'absorb');
+      if (gained) flash('heal', '+' + gained, 'gain');
+      if (label) flash('effect', label, 'status');
+    }
+  }
+  return { position, effects, health, feedback };
 })();

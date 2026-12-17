@@ -2,26 +2,30 @@
 globalThis.MistFigures = (() => {
   const { sin, cos, PI } = Math;
   const tau = PI * 2;
-  const gold = 'ffbe44', brass = 'c27328', steel = 'b8d5ef', ice = 'e1fbff', night = '19162b';
-  const leather = '512839', ivory = 'fff1cd', wood = '8d462a', skin = 'ffa674';
+  const gold = 'dca851', brass = 'a36130', steel = 'a4bed0', ice = 'd7ebef', night = '171525';
+  const leather = '623824', ivory = 'f2dfb4', wood = '834529';
+  const iron = '45556a', patina = '674731', gilt = 'ffdb8c', stone = '615977';
   // 布料、亮面、暗面、魔力光、金属饰边
   const palettes = {
-    ember: ['d51c24', 'ff5430', '78142c', 'ff9820', gold],
-    wild: ['42852d', 'a2d843', '14462f', 'c0ff65', gold],
-    astral: ['6131b1', 'aa60fb', '2b1756', 'ff8cff', gold],
-    veil: ['286ac6', '75c9ff', '193978', '78faff', ice],
-    stone: ['dd8119', 'ffbf2e', '554245', 'ffb136', 'f6d18c'],
-    tide: ['029e99', '49e7c4', '0a4359', '71ffec', ivory],
+    ember: ['ad1e28', 'e04732', '56162a', 'ffad42', gold],
+    wild: ['397042', '94bb4c', '16423b', 'c2ff82', gold],
+    astral: ['673799', 'a17ada', '361c54', 'edaaff', gold],
+    veil: ['285ba1', '77b8e9', '192f60', '98faff', ice],
+    stone: ['bc621c', 'efaa35', '503742', 'ffca59', 'f6d18c'],
+    tide: ['087e82', '50cfb4', '0c394e', '84ffdc', ivory],
+    goblin: ['808d24', 'c8d83e', '293323', 'e8ff6b', gold],
   };
   const cache = new Map();
-  const metallic = new Set([gold, brass, steel, ice, '52627b', '8396ad', 'f6d18c', 'ec8533', '9972e0']);
+  const metallic = new Set([gold, brass, steel, ice, iron, patina, gilt, '52627b', '8396ad', 'f6d18c', 'ec8533', '9972e0','84747c','756975','766577','d37828','51425a']);
   const sub = (a, b) => a.map((v, i) => v - b[i]);
   const cross = ([a,b,c], [x,y,z]) => [b*z-c*y, c*x-a*z, a*y-b*x];
   const norm = v => { const d = Math.hypot(...v) || 1; return v.map(n => n / d); };
 
-  function build(id) {
-    if (cache.has(id)) return cache.get(id);
+  function build(id, distant=false) {
+    const key=distant ? id+'-board' : id;
+    if (cache.has(key)) return cache.get(key);
     const { role, faction } = MistData.units[id];
+    const skin = faction==='goblin' ? '84b848' : 'edab82';
     const [cloth, bright, dark, glow, trim] = palettes[faction];
     const vertices = [];
     const heavy = role === 'guard';
@@ -31,17 +35,35 @@ globalThis.MistFigures = (() => {
     // 躯干、头、左右臂、左右腿、披风
     let joint = 0;
     const both = fn => { fn(-1); fn(1); };
-    function triangle(c, a, b, d) {
+    function triangle(c, a, b, d, normals) {
       const n = norm(cross(sub(b,a), sub(d,a)));
       const color = parseInt(c.replace('!', ''), 16);
-      const mat = c[0] === '!' ? 2 : c===skin ? 3 : metallic.has(c) ? 1 : 0;
-      for (const v of [a,b,d]) vertices.push(...v, ...n, (color>>16)/255, ((color>>8)&255)/255, (color&255)/255, mat, joint);
+      const mat = c[0] === '!' ? 2 : c===skin ? 3 : metallic.has(c) ? 1 :
+        c===leather || c===wood ? 4 : c===stone || id==='golem' ? 5 : 0;
+      let i=0;
+      for (const v of [a,b,d]) {
+        let [x,y,z]=v;
+        // 在绑定姿势下拉长身躯，头饰和手持物分别随头、手整体移动。
+        if(id!=='golem') {
+          if(joint===1) { x*=.82; z*=.82; y=2.26+(y-1.84)*.82; }
+          else if(joint===2||joint===3) y+=.33;
+          else y+=.42*Math.min(1,Math.max(0,(y-.1)/1.7));
+        }
+        vertices.push(x,y,z,...(normals?.[i++]||n),(color>>16)/255,((color>>8)&255)/255,(color&255)/255,mat,joint);
+      }
     }
-    function bridge(c, a, b) {
+    function bridge(c, a, b, smooth=false) {
       for (let i=0; i<a.length; i++) {
         const k = (i+1)%a.length;
-        triangle(c,a[i],a[k],b[k]);
-        triangle(c,a[i],b[k],b[i]);
+        if(smooth) {
+          const tangent=j=>sub(a[(j+1)%a.length],a[(j+a.length-1)%a.length]);
+          const ni=norm(cross(tangent(i),sub(b[i],a[i]))), nk=norm(cross(tangent(k),sub(b[k],a[k])));
+          triangle(c,a[i],a[k],b[k],[ni,nk,nk]);
+          triangle(c,a[i],b[k],b[i],[ni,nk,ni]);
+        } else {
+          triangle(c,a[i],a[k],b[k]);
+          triangle(c,a[i],b[k],b[i]);
+        }
       }
     }
     function cap(c, ring, center) {
@@ -49,27 +71,36 @@ globalThis.MistFigures = (() => {
     }
     // 截面依次为高度、横向半径、纵深半径、中心偏移。
     function loft(c, rows, sides=10) {
+      if(distant) sides=Math.min(sides,8);
       let prev;
       for (const [y, w, d=w, x=0, z=0] of rows) {
         const ring = Array.from({length:sides}, (_,i) => {
           const a=(i+.5)*tau/sides;
           return [x+w*sin(a), y, z+d*cos(a)];
         });
-        if (prev) bridge(c,prev,ring);
+        if (prev) bridge(c,prev,ring,sides>=8 && id!=='golem');
         if (!prev || y === rows[rows.length-1][0]) cap(c,ring,[x,y,z]);
         prev=ring;
       }
     }
     function orb(c,x,y,z,w,h=w,d=w,sides=9) {
-      loft(c,[[-1,.32],[-.68,.82],[-.12,1],[.48,.93],[.86,.6],[1,.22]]
+      const rings=distant && w<.45 ? [[-.96,.48],[0,1],[.94,.48]] :
+        [[-1,.32],[-.68,.82],[-.12,1],[.48,.93],[.86,.6],[1,.22]];
+      loft(c,rings
         .map(([a,b])=>[y+h*a,w*b,d*b,x,z]),sides);
     }
     function rod(c,a,b,r,end=r,sides=7) {
+      if(distant) {
+        if(Math.max(r,end)<.025) return;
+        sides=Math.min(sides,r<.1 ? 4 : 6);
+      }
       const axis=norm(sub(b,a)), right=norm(cross(axis,Math.abs(axis[1])>.9?[1,0,0]:[0,1,0]));
       const up=cross(axis,right);
       const ring=(p,w)=>Array.from({length:sides},(_,i)=>p.map((v,k)=>v+w*(right[k]*cos(tau*i/sides)+up[k]*sin(tau*i/sides))));
       const start=ring(a,r), finish=ring(b,end);
-      bridge(c,start,finish); cap(c,start,a);cap(c,finish,b);
+      bridge(c,start,finish);
+      if(!distant || r>.09)cap(c,start,a);
+      if(!distant || end>.09)cap(c,finish,b);
     }
     function path(c,points,r) {
       for(let i=1;i<points.length;i++) rod(c,points[i-1],points[i],r,r);
@@ -93,8 +124,19 @@ globalThis.MistFigures = (() => {
       gem(col,x,y,z,r,r*1.45);
       gem('!'+ice,x-.025,y+.03,z+r*.8,r*.32,r*.68);
     }
+    function cog(x,y,z,r) {
+      const rim=Array.from({length:36},(_,i)=>{
+        const k=i%4<2?r:r*.754;
+        return [k*sin(i*tau/36),k*cos(i*tau/36)];
+      });
+      plate(gold,x,y,z,rim,.067,.018);
+      rod(patina,[x,y,z+.016],[x,y,z+.045],r*.51,r*.51,12);
+      stud(x,y,z+.047,r*.26,bright);
+    }
     function badge(x,y,z,r) {
-      if (faction==='wild') {
+      if (faction==='goblin') {
+        cog(x,y,z,r);
+      } else if (faction==='wild') {
         both(s=>rod(bright,[x,y-r*.75,z],[x+s*r*.8,y+r*.45,z],r*.32,.01,4));
         gem(trim,x,y+.12*r,z+.05,r*.36,r);
       } else if(faction==='stone'){
@@ -123,12 +165,36 @@ globalThis.MistFigures = (() => {
       plate(col,x,y,z,[[0,0],[s*.09,.37],[s*.42,.73],[s*.83,.79],[s*.55,.53],[s*.28,.37],[s*.39,.39]],.09,.11);
       rod(trim,[x,y,z+.065],[x+s*.49,y+.6,z+.09],.045,.003);
     }
+    function stud(x,y,z,r=.046,col=gilt) {
+      if(distant && r<.068)return;
+      const ring=Array.from({length:6},(_,i)=>[x+r*sin(i*PI/3),y+r*cos(i*PI/3),z]);
+      cap(col,ring,[x,y,z+r*.78]);
+    }
+    // 每道布褶共享衣料、滚边和里衬的接缝。
+    function drape(rows, width, back) {
+      let prev;
+      for(const [y,w,d,c] of rows) {
+        const edge=Array.from({length:21},(_,i)=>{
+          const u=i/10-1, fold=cos(i*PI);
+          return [u*w*width, y+(1.85-y)*.039*(u*u*2+fold*.45),
+            d+(back?-1:1)*(.054*fold-.24*u*u)*(2.2-y)*.69];
+        });
+        if(prev) for(let i=0;i<20;i++){
+          triangle(c,prev[i],prev[i+1],edge[i]);
+          triangle(c,edge[i],prev[i+1],edge[i+1]);
+        }
+        prev=edge;
+      }
+    }
     function cape() {
       joint=6;
       const short=assassin||role==='hunter';
-      loft(dark,[[short ? 0.55 : .22,.89,.24,-.11,-.83],[1,.75,.23,0,-.53],[1.86,.55,.2,0,-.32]]);
-      loft(cloth,[[short ? 0.6 : .28,.91,.27,-.11,-.84],[1.04,.76,.253,0,-.55],[1.87,.58,.22,0,-.34]]);
-      loft(trim,[[short ? 0.63 : .31,.88,.27,-.11,-.84],[short ? 0.7 : .38,.875,.27,-.1,-.8]]);
+      const hem=short ? .52 : .16;
+      drape([[hem,1,-1.09],[hem+.06,.994,-1.07,dark],[hem+.101,.99,-1.05,trim],
+        [hem+.18,.98,-1.02,cloth],[hem+.198,.97,-1.01,brass],[1.44,.78,-.65,cloth],
+        [1.5,.77,-.63,trim],[1.88,.54,-.39,dark]],1.07,true);
+      both(s=>path(trim,[[0,1.17,-.86],[.29*s,1.37,-.76],[0,1.53,-.71]],.021));
+      gem(trim,0,1.35,-.775,.096,.23);
       if(assassin){
         const scarf=id==='dancer'?'f62a32':bright;
         for(let i=0;i<2;i++){
@@ -146,17 +212,46 @@ globalThis.MistFigures = (() => {
         rod(night,[x,.29,z],[s*.3,1,0],.215,.26);
         loft(heavy?'52627b':leather,[[.06,.285,.39,x,z+.085],[.27,.29,.39,x,z+.09],[.37,.245,.26,x,z],[.61,.25,.242,x,z]],8);
         rod(trim,[x,.49,z],[x,.58,z],.27,.275,8);
-        if(heavy||assassin) orb(heavy?steel:dark,x,.33,z+.17,.26,.19,.22,7);
+        loft(night,[[.038,.29,.4,x,z+.088],[.12,.296,.411,x,z+.088]],10);
+        if(heavy||assassin) {
+          for(let i=0;i<3;i++)loft(heavy?iron:leather,[[.17+i*.105,.274,.33-i*.055,x,z+.137],[.252+i*.105,.268,.315-i*.053,x,z+.12]],10);
+          plate(heavy?steel:iron,x,.51,z+.26,[[0,.181],[.165,.108],[.124,-.053],[0,-.138],[-.124,-.053],[-.165,.108]],.11,.079);
+          stud(x,.52,z+.333);
+        } else rod(leather,[x,.39,z],[x,.44,z],.263,.263,10);
       });
       joint=0;
       const w=wide ? 0.65 : .53;
-      loft(cloth,[[mystic ? 0.13 : .68,mystic ? 0.92 : w+.1,mystic ? 0.75 : .46],[1.09,w-.06,.4],[1.59,w,.46],[1.8,w-.08,.4]]);
+      loft(cloth,[[mystic ? 0.13 : .68,mystic ? 0.92 : w+.1,mystic ? 0.63 : .39],[1.09,w-.06,.37],[1.59,w,.46],[1.8,w-.08,.4]]);
       const hem=mystic ? 0.15 : .69;
-      loft(trim,[[hem,mystic ? 0.93 : w+.11,mystic ? 0.76 : .47],[hem+.085,mystic ? 0.896 : w+.087,mystic ? 0.735 : .46]]);
-      loft(leather,[[.94,w+.03,.47],[1.15,w+.02,.46]]);
-      orb(gold,0,1.06,.475,.165,.135,.065);
+      loft(trim,[[hem,mystic ? 0.93 : w+.11,mystic ? 0.643 : .4],[hem+.085,mystic ? 0.896 : w+.087,mystic ? 0.62 : .39]]);
+      drape([[hem-.03,1,mystic ? .775 : .49],[hem+.04,.97,mystic ? .77 : .49,dark],
+        [hem+.076,.96,mystic ? .76 : .49,trim],[.99,.59,.428,cloth]],mystic ? .79 : w+.07,false);
+      // 绣边短袍、腰封、皮带扣。
+      const tail=mystic ? .12 : assassin ? .43 : .34, depth=mystic ? .914 : .682;
+      const tab=(s,y,z)=>[s*(.2+.058*(1-y)),y,z];
+      const tip=[0,tail,depth];
+      both(s=>{
+        const hem=tab(s,tail+.134,depth-.01), top=tab(s,1,.536);
+        triangle(dark,top,hem,tip);triangle(dark,tip,[0,1,.548],top);
+        path(trim,[top,hem,tip],.017);
+        rod(brass,[s*.042,tail+.17,depth+.01],[s*.132,tail+.26,depth-.014],.024,.008,4);
+      });
+      gem(trim,0,tail+.27,depth-.028,.046,.128);
+      loft(leather,[[.944,w+.05,.504],[1.14,w+.04,.491]],14);
+      plate(patina,0,1.052,.55,[[-.18,.104],[.18,.104],[.18,-.104],[-.18,-.104]],.07,0);
+      path(gold,[[-.161,.968,.567],[-.161,1.13,.567],[.161,1.13,.567],[.161,.968,.567],[-.161,.968,.567]],.022);
+      rod(gilt,[-.044,1.05,.57],[.174,1.05,.57],.019);
+      both(s=>{for(let i=0;i<3;i++)stud(s*(.23+i*.099),1.05,.47-.048*i,.031);});
       if(heavy||assassin)loft(heavy?(dwarf?'84747c':'52627b'):dark,[[1.15,w-.04,.46],[1.57,w+.09,.53],[1.73,w,.5]]);
-      both(s=>rod(heavy?trim:leather,[s*.47,1.63,.3],[0,1.24,.48],.079,.06,5));
+      for(let i=0;i<(heavy?3:1);i++){
+        const h=1.15+i*.116;
+        loft(heavy?iron:dark,[[h,w-.014,.497],[h+.104,w+.044,.535]],14);
+        loft(heavy?steel:brass,[[h,w,.522],[h+.023,w+.01,.524]],14);
+      }
+      both(s=>{
+        rod(heavy?trim:leather,[s*.52,1.62,.307],[0,1.23,.537],.079,.06,5);
+        stud(s*.287,1.451,.495,.041);
+      });
       badge(0,1.41,.541,.21);
       const scarf=id==='dancer'?'ef2938':faction==='veil'||id==='ashmed'?ice:bright;
       loft(scarf,[[1.63,.53,.52],[1.78,.72,.62],[1.96,.58,.52]]);
@@ -168,10 +263,17 @@ globalThis.MistFigures = (() => {
         rod(leather,elbow,[s*.86,1.15,.55],.23,.19);
         rod(trim,[s*.85,1.17,.29],[s*.86,1.16,.43],.235,.236);
         const a=heavy ? 0.39 : .29;
-        orb(trim,s*.66,1.53,0,a,.19,a);
-        orb(heavy?(dwarf?'766577':cloth):cloth,s*.66,1.64,0,a+.01,.235,a+.01,7);
-        if(heavy) gem(trim,s*.67,1.64,.38,.086,.13);
-        orb(mystic?skin:night,s*.86,1.15,.55,.21,.216,.21,8);
+        const x=s*.74, enamel=heavy?(dwarf?brass:iron):cloth;
+        for(let i=0;i<2;i++) {
+          const h=1.36+i*.139, r=a+.014*i;
+          loft(i?enamel:dark,[[h,r,r,x],[h+.104,r*.951,r*.96,x],[h+.229,r*.59,r*.64,x],[h+.299,r*.23,r*.25,x]],12);
+          loft(i?trim:patina,[[h-.025,r+.012,r+.01,x],[h+.022,r+.024,r+.027,x],[h+.056,r,r,x]],12);
+        }
+        for(let i=-1;i<=1;i++)stud(x+i*a*.54,1.595,a*(i ? .825 : .976),.043);
+        gem(trim,x,1.686,a*.84,.067,.13);
+        for(let i=0;i<3;i++) rod(i===1?leather:brass,[s*.855,1.16,.133+i*.088],[s*.86,1.15,.191+i*.088],.249,.242,9);
+        orb(mystic?skin:iron,s*.86,1.15,.55,.21,.216,.21,8);
+        for(let i=-1;i<=1;i++)rod(mystic?leather:iron,[s*.78,1.145+i*.083,.715],[s*.975,1.145+i*.083,.711],.059,.054,6);
       });
     }
     function head() {
@@ -180,12 +282,30 @@ globalThis.MistFigures = (() => {
       const bearded=['grove','void','stonemed','stoneguard'].includes(id);
       const hair = {mistbow:ice,dancer:ice,tidesage:ivory,ranger:'a1321a',stoneguard:'c4521e',crusher:'b34115',tidebow:'392039'}[id]|| (bearded?ivory:'f8ac3c');
       const hood=assassin||['ranger','thorn','mistbow','seer','ashmed','grove','stonehex','stonemed'].includes(id);
-      const shell=visor?(id==='warden'?'d37828':id==='sentinel'?steel:cloth):hood?cloth:id==='stoneguard'?'756975':hair;
+      const shell=visor?(id==='warden'?brass:id==='sentinel'?steel:iron):hood?cloth:id==='stoneguard'?'756975':hair;
       // 外壳、内衬和面部
-      loft(shell,[[1.84,.6,.55],[2.01,.83,.78],[2.69,.89,.84],[3.02,.72,.7],[3.22,.43,.48],[3.26,.22,.26]],12);
+      loft(shell,[[1.84,.6,.55],[2.01,.83,.78],[2.69,.89,.84],[2.9,.81,.777],[3.08,.67,.66],[3.22,.43,.48],[3.26,.22,.26]],16);
+      if(visor||id==='stoneguard'){
+        loft(patina,[[2.657,.91,.861],[2.798,.886,.848]],18);
+        loft(trim,[[2.69,.922,.878],[2.747,.91,.875]],18);
+        for(let j=0;j<16;j++){
+          const a=j*PI/8;
+          gem(gilt,.914*sin(a),2.713,.862*cos(a),.045,.056);
+        }
+        both(s=>{
+          path(trim,[[s*.78,2.59,.4],[s*.724,2.987,.223],[s*.471,3.197,.087],[0,3.268,0]],.041);
+          plate(iron,s*.763,2.206,.588,[[-.147,.279],[.126,.316],[.134,-.143],[0,-.341],[-.129,-.194]],.33,.051);
+          for(let j=0;j<3;j++)stud(s*.77,2.34-j*.14,.648,.042);
+        });
+      }
       if(hood) {
         const bend=id==='shade'||id==='stonehex'?-.63:-.29;
-        loft(cloth,[[2.79,.86,.81],[3.13,.65,.63,bend*.25,-.08],[3.39,.36,.4,bend*.65,-.25],[3.52,.012,.02,bend,-.6]]);
+        loft(cloth,[[2.79,.86,.81],[3.13,.65,.63,bend*.25,-.08],[3.39,.36,.4,bend*.65,-.25],[3.52,.012,.02,bend,-.6]],14);
+        both(s=>{
+          path(dark,[[s*.4,2.928,.799],[s*.693,2.848,.56],[s*.852,2.594,.269],[s*.824,2.105,.059]],.045);
+          path(bright,[[s*.542,2.915,.63],[s*.747,2.819,.469],[s*.869,2.577,.21]],.039);
+          rod(cloth,[s*.74,2.219,.432],[s*.556,1.867,.588],.163,.153);
+        });
       }
       orb(covered?night:hair,0,2.355,.38,.745,.64,.55,12);
       orb(covered?'19182d':skin,0,2.328,.512,.665,.555,.49,12);
@@ -195,6 +315,9 @@ globalThis.MistFigures = (() => {
           const top=[0,2.994,.86],temple=[s*.57,2.73,.908];
           rod(edging,top,temple,.078,.08);
           rod(edging,temple,[s*.72,2.26,.694],.08,.066);
+          path(assassin?brass:gilt,[[0,3.034,.935],[s*.588,2.756,.965],[s*.742,2.266,.751]],.017);
+          for(let j=1;j<6;j++)stud(s*j*.091,2.992-j*.042,.941+j*.008,.023,assassin?trim:patina);
+          stud(s*.604,2.74,.971,.069,trim);
           rod(shell,[s*.75,2.5,.51],[s*.68,1.9,.53],.129,.17);
           if(hood)rod(bright,[s*.64,2.8,.65],[s*.02,3.075,.72],.123,.096);
         });
@@ -206,15 +329,22 @@ globalThis.MistFigures = (() => {
         if(covered) {
           plate('!'+(assassin?'fffabc':glow),x,2.455,1.012,[[-s*.155,-.015],[s*.155,.085],[s*.118,-.066],[-s*.095,-.085]],.095,.014);
         } else {
-          orb('241724',x,2.378,.971,.085,.131,.043);
-          orb('!ffffff',x-.017,2.422,1.016,.031,.036,.011);
+          orb('301e1c',x,2.378,.971,.098,.12,.043);
+          orb(dark,x,2.378,1.009,.066,.081,.017);
+          orb('!fff5d8',x-.022,2.415,1.025,.029,.031,.011);
+          rod('402021',[x-.105*s,2.444,1.001],[x+.136*s,2.483,.989],.017,.028);
           rod(leather,[x-s*.11,2.545,.984],[x+s*.12,2.595,.931],.034,.049);
-          orb('f2825e',s*.42,2.22,.895,.09,.043,.028);
-          rod(hair,[s*.585,2.8,.68],[s*.59,2.29,.8],.17,.05);
+          for(let j=0;j<3;j++)stud(s*(.361+j*.051),2.242+.032*sin(j*2),.935-.019*j,.016,'ad6546');
+          for(let j=0;j<3;j++)rod(hair,[s*(.38+.12*j),2.827,.738],[s*(.533+j*.064),2.431-j*.155,.851-j*.055],.139,.015);
+          stud(s*.597,2.19,.831,.068,trim);
         }
         if (['dancer','cinder','crusher','oracle','mistbow','tidesage','seer','frost','ranger','ashmed'].includes(id)) {
           const length=id==='cinder'||id==='crusher'?3:4;
-          for(let i=0;i<length;i++) orb(hair,s*(.64+.071*sin(i)),2.16-i*.203,.56,.133,.163,.122,7);
+          for(let i=0;i<length;i++) {
+            const x=s*(.64+.071*sin(i)),y=2.16-i*.203;
+            orb(hair,x,y,.56,.133,.163,.122,7);
+            rod(i===length-1?gold:hair,[x-.11*s,y+.082,.644],[x+.094*s,y-.071,.692],.047,.029,5);
+          }
           gem(trim,s*.66,2.2-length*.2,.58,.087,.14);
         }
       });
@@ -222,32 +352,86 @@ globalThis.MistFigures = (() => {
         const mask=visor?shell:id==='dancer'?cloth:'302039';
         plate(mask,0,2.108,1.022,[[-.59,.135],[0,.235],[.59,.135],[.48,-.129],[0,-.298],[-.48,-.129]],.325,.135);
         if(visor) {
-          for(let j=-2;j<=2;j++)rod(night,[j*.14,2.21,1.155-Math.abs(j)*.031],[j*.114,1.99,1.14-Math.abs(j)*.033],.036,.02);
+          for(let j=-3;j<=3;j++)rod(night,[j*.129,2.21,1.155-Math.abs(j)*.029],[j*.102,1.99,1.14-Math.abs(j)*.026],.032,.019);
           gem(trim,0,2.587,1.022,.099,.261);
+          both(s=>{
+            path(trim,[[0,2.335,1.065],[s*.512,2.256,1.054],[s*.586,2.191,1.036]],.029);
+            path(iron,[[0,2.586,1.06],[s*.35,2.639,1.047],[s*.644,2.567,.92]],.081);
+            stud(s*.493,2.137,1.071,.052);
+          });
+        }else{
+          both(s=>{
+            for(let i=0;i<3;i++)path(i===2?trim:dark,[[0,2.242-i*.142,1.155-i*.027],[s*.252,2.287-i*.121,1.105],[s*.548,2.216-i*.052,1.049]],i===2 ? .02 : .039);
+          });
         }
       } else if(bearded) {
         both(s=>{
           rod(hair,[s*.3,2.12,.865],[s*.19,1.49,.757],.285,.05);
           rod(hair,[0,2.18,1.006],[s*.47,2.075,.97],.136,.056);
         });
-        rod(hair,[0,2.01,.93],[0,1.278,.809],.31,.02);
+        for(let j=-2;j<=2;j++)rod(hair,[j*.109,2.01,.99],[j*.096,1.25+Math.abs(j)*.079,.933],.135,.021,6);
+        rod(brass,[0,1.515,.944],[0,1.575,.953],.201,.213,10);
+        stud(0,1.546,1.15);
         orb(skin,0,2.218,1.035,.151,.103,.134);
       } else if(!covered) {
+        orb(skin,0,2.246,.978,.062,.063,.076);
         path('893236',[[-.09,2.14,.963],[0,2.129,.969],[.09,role==='healer'?2.183:2.145,.962]],.016);
         if(!hood)both(s=>rod(hair,[.09,2.855,.775],[s*.57,2.613,.904],.206,.052));
       }
       switch(id) {
+        case 'saboteur': case 'tinker':
+          both(s=>{
+            // 绿皮长耳、铜环和机械镜片。
+            plate(skin,s*.934,2.487,.306,[[-.32*s,.18],[.06*s,.218],[.681*s,.536],[.372*s,-.025],[.06*s,-.215],[-.24*s,-.266]],.177,.132);
+            plate('63772a',s*1.027,2.503,.423,[[-.162*s,.07],[.392*s,.342],[.16*s,-.025],[-.151*s,-.12]],.073,.022);
+            path(gold,Array.from({length:11},(_,i)=>[s*1.096+.081*sin(i*PI/5),2.313+.139*cos(i*PI/5),.396]),.023);
+          });
+          if(assassin) {
+            cog(-.624,2.81,.93,.233);
+            path(brass,[[.196,3.026,.85],[.537,3.397,.543],[.775,3.419,.486]],.051);
+            star('!ffab32',.776,3.412,.494,.183,6);
+            both(s=>rod(ivory,[s*.295,2.016,1.102],[s*.347,2.223,1.162],.069,.005));
+          } else {
+            loft(leather,[[2.601,.927,.921],[2.839,.966,.927],[3.153,.793,.74],[3.346,.416,.487],[3.381,.178,.198]],14);
+            loft(gold,[[2.678,.946,.961],[2.743,.973,.976]],14);
+            both(s=>{
+              const x=s*.319;
+              rod(brass,[x,2.418,.782],[x,2.418,1.064],.279,.299,14);
+              rod(gilt,[x,2.418,1.064],[x,2.418,1.103],.295,.266,14);
+              orb('124345',x,2.418,1.11,.24,.24,.089,14);
+              orb('!bafadc',x-.081,2.517,1.187,.051,.06,.013);
+              rod(ivory,[s*.212,2.079,.977],[s*.189,2.211,1.052],.059,.005);
+            });
+            rod(skin,[0,2.27,1.012],[0,2.193,1.34],.141,.062);
+            cog(0,3.026,.854,.239);
+            rod(brass,[0,3.274,0],[0,3.589,0],.128,.071);
+            rod(wood,[-.746,3.523,0],[.735,3.655,0],.086,.097);
+            gem(trim,0,3.61,0,.118,.139);
+          }
+          break;
+        case 'smith':
+          both(s=>{
+            rod(patina,[s*.73,2.48,.399],[s*.964,2.83,.33],.164,.106);
+            rod(brass,[s*.964,2.83,.33],[s*1.075,3.15,.238],.121,.012);
+            path(gold,[[s*.705,2.113,.755],[s*.659,2.236,.815],[s*.642,2.391,.853]],.033);
+          });
+          break;
         case 'warden':
-          loft(gold,[[2.745,.89,.87],[2.894,.846,.83]]);
           rod(brass,[0,3,0],[0,3.45,.12],.236,.16);
-          rod('fa2a24',[0,3.45,.15],[-.55,3.53,-.29],.246,.29);
-          rod(cloth,[-.54,3.53,-.29],[-1.02,2.764,-.65],.29,.02);
+          for(let i=0;i<7;i++){
+            const bend=[-.44-.062*i,3.493+.13*sin(i*.54),-.342+i*.067];
+            rod(i%2?cloth:bright,[0,3.371,.129],bend,.134,.135);
+            rod(i%2?cloth:bright,bend,[-.75-i*.082,2.54+i*.086,-.668],.138,.006);
+          }
           break;
         case 'ranger': feather(-.55,2.84,.22,-1,steel); break;
         case 'dancer':
           rod(trim,[0,3.02,-.45],[-.39,3.49,-.36],.215,.18);
-          rod(ice,[-.39,3.51,-.36],[-1.03,3.44,-.72],.236,.279);
-          rod(ice,[-1.03,3.44,-.72],[-1.381,2.776,-.9],.28,.009);
+          for(let i=0;i<5;i++){
+            const bend=[-.861-i*.084,3.415+.217*sin(i*.81),-.53-i*.073];
+            rod(i%2?ice:ivory,[-.39,3.51,-.36],bend,.119,.152);
+            rod(i%2?ice:ivory,bend,[-1.091-i*.144,2.446+i*.172,-.83],.158,.009);
+          }
           break;
         case 'frost': case 'void':
           loft(dark,[[2.951,1.19,1.2],[3.054,1.195,1.21]]);
@@ -288,9 +472,9 @@ globalThis.MistFigures = (() => {
           both(s=>rod(brass,[s*.63,2.83,.64],[s*.923,3.622,.111],.186,.02,5));
           break;
         case 'ashmed': case 'stonemed':
-          orb(ivory,0,3.116,.781,.328,.28,.117);
-          rod(cloth,[-.178,3.14,.909],[.178,3.14,.909],.055);
-          rod(cloth,[0,2.964,.909],[0,3.313,.909],.055);
+          both(s=>path(ivory,[[0,3.101,.789],[s*.49,3.02,.625],[s*.77,2.82,.429],[s*.799,2.24,.247]],.117));
+          star(trim,0,3.131,.907,.274,8);
+          gem(cloth,0,3.131,.961,.095,.163);
           break;
         case 'tidebow':
           loft(cloth,[[2.788,1.08,1.05],[2.94,1.145,1.07],[3.036,.796,.84],[3.35,.679,.633,-.081],[3.414,.565,.51,-.14]]);
@@ -318,10 +502,23 @@ globalThis.MistFigures = (() => {
       plate(trim,.77,1.156,.971,shape,.195,.123);
       plate(dark,.77,1.156,1.017,shape.map(v=>v.map(n=>n*.88)),.058,.144);
       plate(id==='tideguard'?ivory:cloth,.77,1.156,1.06,shape.map(v=>v.map(n=>n*.766)),.054,.159);
+      for(let i=0;i<shape.length;i++){
+        const [a,b]=shape[i], [u,v]=shape[(i+1)%shape.length];
+        for(let j=0;j<3;j++){
+          stud(.77+.941*(a+(u-a)*j/3),1.156+.941*(b+(v-b)*j/3),.986,.034,patina);
+        }
+        rod(trim,[.77+.726*a,1.156+.726*b,1.076],[.77+.726*u,1.156+.726*v,1.076],.013,.013,4);
+      }
       if(id==='tideguard'){
         for(let i=-2;i<=2;i++)rod('ebb185',[.77,.72,1.113],[.77+i*.19,1.64-Math.abs(i)*.077,1.142],.023,.051);
         orb('!'+glow,.77,.949,1.178,.183);
-      }else badge(.77,1.155,1.21,.419);
+      }else {
+        const rim=Array.from({length:17},(_,i)=>[.77+.336*sin(i*PI/8),1.156+.336*cos(i*PI/8),1.153]);
+        path(brass,rim,.027);
+        badge(.77,1.155,1.21,.419);
+        gem(dark,.77,1.155,1.328,.099,.144);
+        stud(.77,1.155,1.413,.048);
+      }
       joint=2;
       if(id==='lancer'){
         rod(wood,[-1.237,.135,.396],[-1.237,3.14,.396],.071);
@@ -339,13 +536,19 @@ globalThis.MistFigures = (() => {
     function knives(){
       both(s=>{
         joint=s<0?2:3;
+        if(id==='saboteur'){
+          cog(s*.889,1.182,.906,.203);
+          rod(brass,[s*.798,1.054,.745],[s*1.092,1.318,.771],.063);
+        }
         const high=id==='cinder', x=.884*s, y=high?1.305:1.145;
         const profile=high?[[0,0],[.308,0],[.579,.683],[.412,1.109],[.291,.662]] :
           [[.036,.12],[.324,.004],[.57,-.294],[.652,-.873],[.392,-.471],[.156,-.284]];
         rod(gold,[x-.172*s,y-.126,.705],[x+.215*s,y+.174,.705],.067);
         plate(id==='crusher'?'51425a':id==='cinder'?gold:steel,x,y,.818,profile.map(([a,b])=>[a*s,b]),.127,.102);
         const edge=high?[[.26,.09],[.556,.682],[.412,1.109]]:[[.097,.107],[.34,0],[.576,-.29],[.652,-.87]];
-        path('!'+glow,edge.map(([u,v])=>[x+s*u,y+v,.837]),.052);
+        path(ice,edge.map(([u,v])=>[x+s*u,y+v,.837]),.034);
+        path('!'+glow,edge.map(([u,v])=>[x+s*u*.92,y+v*.905,.865]),.013);
+        rod(brass,[x-s*.104,y-.164,.862],[x+s*.206,y+.173,.862],.038,.061);
         gem('!'+glow,x,y,.826,.086,.133);
       });
     }
@@ -369,12 +572,28 @@ globalThis.MistFigures = (() => {
     }
     function magic(){
       joint=3;
-      if(id==='ashmed'){
-        orb('e21934',.94,1.414,.82,.372,.373,.32);
-        rod(gold,[.94,1.649,.83],[.94,1.926,.83],.145);
-        star('!fff496',.94,1.458,1.139,.18);
+      if(id==='tinker'){
+        // 掌上黄铜机蜂与玻璃药囊。
+        rod(brass,[.869,1.23,.744],[1.112,1.65,.804],.087,.064);
+        orb(gold,1.102,1.786,.828,.292,.343,.24);
+        loft(iron,[[1.67,.306,.264,1.102,.828],[1.78,.31,.27,1.102,.828]],12);
+        both(s=>{
+          plate(ice,1.102+s*.25,2.07,.82,[[-s*.21,-.26],[s*.016,.23],[s*.232,.357],[s*.327,.246],[s*.244,.04]],.036,.077);
+          gem('!'+glow,1.102+s*.111,1.916,1.036,.076,.11);
+        });
+        crystal(1.105,1.547,1.012,.126);
+      }else if(id==='ashmed'){
+        orb('a91a28',.94,1.414,.82,.332,.37,.32,12);
+        for(const y of [1.126,1.635])loft(brass,[[y,.239,.252,.94,.82],[y+.073,.289,.271,.94,.82]],12);
+        rod(gold,[.94,1.649,.83],[.94,1.866,.83],.145);
+        rod(wood,[.94,1.866,.83],[.94,1.957,.83],.104);
+        both(s=>path(gold,[[.94,1.094,.88],[.94+.321*s,1.397,.945],[.94+s*.177,1.693,.926]],.027));
+        star('!fff496',.94,1.458,1.139,.166);
       }else if(id==='stonehex'){
-        plate('776477',.759,1.227,1.063,[[-.436,-.666],[.436,-.666],[.434,.532],[0,.81],[-.436,.532]],.325,.041);
+        const slab=[[-.436,-.666],[.436,-.666],[.434,.532],[0,.81],[-.436,.532]];
+        plate(stone,.759,1.227,1.063,slab,.325,.041);
+        path(gold,[...slab,slab[0]].map(([x,y])=>[.759+x*.89,1.227+y*.89,1.086]),.029);
+        for(let i=-1;i<=1;i++)path(brass,[[.759+i*.194,.765,1.103],[.759+i*.194,.888,1.112],[.821+i*.194,.928,1.109]],.019);
         badge(.759,1.296,1.131,.372);
         both(s=>orb('!ffb336',.759+s*.269,.78,1.092,.056));
       }else if(id==='seer'){
@@ -384,6 +603,10 @@ globalThis.MistFigures = (() => {
       }else{
         const x=1.17;
         rod(id==='grove'?wood:brass,[.937,.09,.524],[x,2.518,.498],.071,.086);
+        for(let i=0;i<5;i++){
+          const k=.581+i*.061;
+          rod(i%2?leather:gilt,[.937+.233*k,.09+2.428*k,.51],[.94+.233*k,.151+2.428*k,.51],.106,.093,9);
+        }
         rod(gold,[x,2.267,.51],[x,2.551,.499],.141,.19);
         if(id==='tidesage'){
           for (let i=-1;i<=1;i++) {
@@ -403,13 +626,19 @@ globalThis.MistFigures = (() => {
       }
       joint=2;
       if(role==='healer') {
-        orb(dark,-.866,1.256,.75,.301,.326,.164);
-        rod('!fff4bf',[-1.046,1.267,.917],[-.686,1.267,.917],.064);
-        rod('!fff4bf',[-.866,1.084,.92],[-.866,1.449,.92],.064);
+        const cover=[[-.291,.362],[.291,.362],[.291,-.362],[-.291,-.362]];
+        plate(leather,-.866,1.252,.748,cover,.127,0);
+        plate(ivory,-.866,1.252,.867,cover.map(([x,y])=>[x*.935,y*.913]),.119,0);
+        plate(dark,-.866,1.252,.919,cover,.056,.019);
+        rod(patina,[-1.119,.916,.86],[-1.119,1.581,.86],.09);
+        cover.forEach(([x,y])=>stud(-.866+x*.835,1.252+y*.856,.923));
+        star(gold,-.866,1.252,.944,.211,6);
+        gem('!fff4bf',-.866,1.252,.994,.059,.119);
       }else if(id==='seer')star(gold,-.894,1.782,.75,.254);
       else gem('!'+glow,-.858,1.595,.69,.156,.262);
     }
     function golem(){
+      loft(stone,[[.78,.794,.615],[1.28,1.06,.77],[1.89,1.14,.811],[2.34,.839,.616]],8);
       orb(dark,0,1.565,0,1.097,1.021,.786,7);
       orb(cloth,0,1.74,.341,.93,.828,.652,7);
       star(gold,0,1.731,.99,.596);
@@ -417,10 +646,16 @@ globalThis.MistFigures = (() => {
       joint=1;
       orb(dark,0,2.689,0,.684,.587,.575,7);
       gem(bright,0,3.112,0,.355,.467);
+      gem(gold,0,2.94,.537,.11,.234);
       both(s=>{
+        path(gold,[[s*.02,2.858,.572],[s*.37,2.923,.523],[s*.613,2.744,.251]],.052);
+        for(let j=0;j<3;j++)rod(iron,[s*.074,2.47-j*.079,.562],[s*(.496-j*.057),2.536-j*.079,.454],.043);
         plate('!fabfff',.266*s,2.672,.556,[[-s*.17,-.017],[s*.179,.113],[s*.15,-.07],[-s*.086,-.093]]);
         joint=s<0?2:3;
+        for(let k=0;k<3;k++)gem(k===1?stone:gold,s*(.821+.241*k),2.479-k*.116,-.037,.264,.621);
         orb(cloth,s*1.012,2.19,.054,.646,.503,.646,6);
+        loft(stone,[[1.933,.646,.62,s*1.012,.054],[2.158,.71,.716,s*1.012,.054],[2.51,.514,.547,s*1.012,.054]],8);
+        loft(gold,[[2.025,.698,.679,s*1.012,.054],[2.096,.721,.704,s*1.012,.054]],8);
         star(gold,s*1.059,2.206,.658,.444);
         orb('422467',s*1.235,1.411,.31,.43,.611,.557,7);
         rod(gold,[s*1.217,1.2,.38],[s*1.217,1.323,.38],.49);
@@ -429,6 +664,7 @@ globalThis.MistFigures = (() => {
         joint=s<0?4:5;
         rod(dark,[s*.593,.189,0],[s*.455,1.044,0],.411,.344);
         orb('684096',s*.631,.251,.159,.504,.26,.569,6);
+        for(let j=-1;j<=1;j++)gem(stone,s*.631+j*.243,.24,.604,.185,.212);
         joint=1;
       });
     }
@@ -441,7 +677,7 @@ globalThis.MistFigures = (() => {
       else magic();
     }
     const result = new Float32Array(vertices);
-    cache.set(id, result);
+    cache.set(key, result);
     return result;
   }
   return { build };

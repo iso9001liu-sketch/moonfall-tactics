@@ -80,4 +80,4 @@ for (const [type, guarded, factor] of [['ranger', false, 3], ['tidebow', true, 1
   assert.equal(hit.guarded, guarded);
   assert.equal(hit.amount, Math.round(attacker.attack * factor * 100 / (100 + units[type].armor)));
 }
-console.log('通过 · 24 种棋子 × 3 星级、6 种技能实战、迅刃各档、全队首击与护甲抗暴');
+console.log('通过 ·', Object.keys(units).length, '种棋子 × 3 星级、6 种特殊成长技能实战、迅刃各档、全队首击与护甲抗暴');

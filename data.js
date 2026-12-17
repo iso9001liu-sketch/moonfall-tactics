@@ -11,6 +11,7 @@ globalThis.MistData = (() => {
     astral: { name: '星渊', kind: '种族', icon: '☾', color: '#d7b2ff', banner: '#8744ce', tiers: [[2, 18], [4, 38]], describe: value => `开战获得 ${value} 点能量` },
     stone: { name: '岩裔', kind: '种族', icon: '⬢', color: '#f4cc84', banner: '#ca8d31', tiers: [[2, 16], [4, 40]], describe: value => `受到的技能伤害 −${value}%` },
     tide: { name: '潮裔', kind: '种族', icon: '≈', color: '#83eee1', banner: '#159f9c', tiers: [[2, 3], [3, 9]], describe: value => `每次普攻额外获得 ${value} 点能量` },
+    goblin: { name: '地精', kind: '种族', icon: '⚙', color: '#d9ed72', banner: '#797d24', tiers: [[2, 25]], describe: value => `应急发条 · 每枚友军首次受伤降至半血或以下且存活时，立刻获得 ${value} 点能量，并重置普攻与施法的等待时间` },
     guard: { name: '壁卫', kind: '职业', icon: '⬟', color: '#dfba79', tiers: [[2, 3], [4, 5], [6, 8]], describe: value => `护甲 +${value}` },
     // 每档依次为所需种数、普攻暴击率（%）、暴击总伤害（%）。
     blade: { name: '迅刃', kind: '职业', icon: '⚔', color: '#eca7a0', tiers: [[2, 15, 180], [3, 20, 220], [5, 25, 300]],
@@ -52,6 +53,8 @@ globalThis.MistData = (() => {
     ['tideguard', '贝壳盾卫', 1, 'tide', 'guard', 500, 45, 16, 1, 1, '贝城共鸣', 'charge', [23, 30, 38]],
     ['tidebow', '潮汐弩手', 2, 'tide', 'hunter', 385, 57, 7, 4, 1.04, '退潮重弩', 'push', 135],
     ['tidesage', '渊潮咏者', 4, 'tide', 'mage', 565, 80, 9, 4, 0.95, '深潮贯阵', 'column', 190],
+    ['saboteur', '发条窃贼', 4, 'goblin', 'blade', 630, 80, 10, 1, 0.82, '哑火机关', 'jam', 185],
+    ['tinker', '地精医师', 4, 'goblin', 'healer', 580, 68, 9, 3, 0.95, '急救机蜂', 'drone', 148],
   ];
 
   const skills = {
@@ -79,6 +82,8 @@ globalThis.MistData = (() => {
     charge: power => `为两格内能量最高的至多 2 名其他友军各补充 ${power} 点能量。`,
     push: power => `造成 ${power} 点伤害，并将目标向远离自身的空格推一格。`,
     column: power => `对当前目标所在列的全部敌人各造成 ${power} 点伤害。`,
+    jam: power => `给能量最高的未装机关敌人装上发条雷。4 秒内其下一次施法会失败，保留 50 能量并引爆，造成 ${power} 点伤害。超时自动引爆。若全员已有机关，直接引爆目标的机关。`,
+    drone: power => `放出一只持续 5 秒的机蜂，自动飞向生命比例最低且不高于半血的友军，每次恢复 ${power} 点生命。共可救援 2 次，间隔至少 1 秒，能转向新目标。`,
   };
 
   function describeSkill(unit, star) {

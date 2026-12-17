@@ -71,16 +71,22 @@ globalThis.MistGame = (() => {
     const unit = units[state.shop[index]];
     if (!canRecruit(state) || !unit) return '这个位置现在无法招募棋子。';
     if (state.gold < unit.cost) return '金币不足。';
-    if (!validSlot(state, { zone: 'board', index: slot }) || state.board[slot]) return '请拖到己方棋盘的空格。';
-    if (allies(state).length < state.level) return '';
+    if (!validSlot(state, { zone: 'board', index: slot })) return '请拖到己方棋盘。';
+    const occupant = state.board[slot];
+    if (occupant ? state.bench.includes(null) : allies(state).length < state.level) return '';
 
-    // At capacity, deploying a purchase is only possible if it upgrades a deployed piece.
-    const oneStar = locations(state, unit.id, 1);
-    if (oneStar.length >= 2) {
-      const twoStar = locations(state, unit.id, 2);
-      if (oneStar[0].zone === 'board' || (twoStar.length >= 2 && twoStar[0].zone === 'board')) return '';
+    // 合成的棋子最终移到落点。原位置会腾出，连升三星时也计入被合成的二星棋子。
+    const freed = [];
+    for (const star of [1, 2]) {
+      const copies = locations(state, unit.id, star);
+      if (copies.length < 2) break;
+      freed.push(...copies.slice(0, 2));
     }
-    return '已达到上阵上限。点按可将棋子买到备战席。';
+    if (occupant) {
+      if (freed.some(loc => loc.zone === 'bench' || loc.piece === occupant)) return '';
+      return '备战席已满，无法替换场上的棋子。';
+    }
+    return freed.some(loc => loc.zone === 'board') ? '' : '上阵人数已满，拖到场上棋子可替换。';
   }
 
   function buy(state, index, boardSlot) {
@@ -97,8 +103,16 @@ globalThis.MistGame = (() => {
     if (slot < 0 && copies.length < 2) return failure('备战席已满，可以先上阵或出售棋子。');
     state.gold -= unit.cost;
     state.shop[index] = null;
+    function deployPiece(piece) {
+      const displaced = state.board[slot];
+      if (displaced) state.bench[state.bench.indexOf(null)] = displaced;
+      state.board[slot] = piece;
+      return displaced ? `，${units[displaced.type].name}已回到备战席` : '';
+    }
     if (copies.length < 2) {
-      state[deploy ? 'board' : 'bench'][slot] = makePiece(state, unit.id);
+      const piece = makePiece(state, unit.id);
+      if (deploy) return success(`${unit.name}已上阵${deployPiece(piece)}。`);
+      state.bench[slot] = piece;
       return success(`已招募${unit.name}。`);
     }
     let upgraded;
@@ -110,11 +124,12 @@ globalThis.MistGame = (() => {
       upgraded = kept;
       for (const { zone, index: position } of consumed) state[zone][position] = null;
     }
+    let replacement = '';
     if (deploy) {
       state[upgraded.zone][upgraded.index] = null;
-      state.board[boardSlot] = upgraded.piece;
+      replacement = deployPiece(upgraded.piece);
     }
-    return success(`${unit.name}升至 ${upgraded.piece.star} 星！`);
+    return success(`${unit.name}升至 ${upgraded.piece.star} 星${replacement}！`);
   }
 
   function addXp(state, amount) {
@@ -153,15 +168,21 @@ globalThis.MistGame = (() => {
     return zone === 'board' && index >= cell(0, rules.firstPlayerRow) && index < state.board.length;
   }
 
+  function moveError(state, from, to) {
+    if (state.phase !== 'prepare' || !validSlot(state, from) || !validSlot(state, to)) return '只可在己方区域布阵。';
+    if (state.rostersLocked && (from.zone !== 'board' || to.zone !== 'board')) return '出战棋子已锁定，只能调整场上站位。';
+    if (!state[from.zone][from.index]) return '请先选中一枚棋子。';
+    if (to.zone === 'board' && from.zone === 'bench' && !state.board[to.index] && allies(state).length >= state.level) {
+      return '上阵人数已满，拖到场上棋子可替换。';
+    }
+    return '';
+  }
+
   function move(state, from, to) {
-    if (state.phase !== 'prepare' || !validSlot(state, from) || !validSlot(state, to)) return failure('只可在己方区域布阵。');
-    if (state.rostersLocked && (from.zone !== 'board' || to.zone !== 'board')) return failure('出战棋子已锁定，只能调整场上站位。');
+    const error = moveError(state, from, to);
+    if (error) return failure(error);
     const piece = state[from.zone][from.index];
     const other = state[to.zone][to.index];
-    if (!piece) return failure('请先选中一枚棋子。');
-    if (to.zone === 'board' && from.zone === 'bench' && !other && allies(state).length >= state.level) {
-      return failure('已达到上阵上限。可交换棋子或购买经验升级。');
-    }
     state[from.zone][from.index] = other;
     state[to.zone][to.index] = piece;
     return success('');
@@ -416,6 +437,7 @@ globalThis.MistGame = (() => {
       firstCastHeal: bonuses.healer.teamwide,
       spellReduction: bonus('stone') / 100,
       attackMana: combat.attackMana + bonus('tide'),
+      spring: bonus('goblin'),
       critChance,
       critMultiplier: critChance ? traits.blade.tiers[bonuses.blade.level - 1][2] / 100 : 1,
       firstAttackCrit: bonuses.blade.teamwide,
@@ -445,13 +467,17 @@ globalThis.MistGame = (() => {
     return null;
   }
 
-  function effect(actor, target, label, events) {
-    events.push({ kind: 'effect', actor: actor.id, target: target.id, label });
+  function effect(actor, target, label, events, visual) {
+    const event = { kind: 'effect', actor: actor.id, target: target.id, label };
+    if (visual) Object.assign(event, {
+      visual, type: actor.type, origin: [actor.x, actor.y], focus: [target.x, target.y], targets: [[target.x, target.y]],
+    });
+    events.push(event);
   }
 
   function hit(actor, target, amount, events, time, kind = 'spell', critical = false) {
     // The smith's follow-up is physical skill damage and inherits the basic attack's critical roll.
-    const magical = kind === 'spell';
+    const magical = kind === 'spell' || kind === 'misfire';
     if (kind !== 'attack') amount *= actor.skillDamage * (1 - target.spellReduction);
     const buff = target.armorBuff?.until > time ? target.armorBuff.amount : 0;
     const shred = target.shatterUntil > time ? 18 : 0;
@@ -472,9 +498,15 @@ globalThis.MistGame = (() => {
     } else {
       target.hp = Math.max(0, hp);
     }
-    target.mana = Math.min(100, target.mana + 8);
+    target.mana = kind === 'misfire' ? 50 : Math.min(100, target.mana + 8);
+    if (target.spring && target.hp > 0 && target.hp <= target.maxHp / 2) {
+      target.mana = Math.min(100, target.mana + target.spring);
+      target.spring = 0;
+      target.cooldown = 0;
+      effect(target, target, '应急发条', events, 'spring');
+    }
     const damage = absorbed + healthBefore - target.hp;
-    events.push({ kind: 'hit', actor: actor.id, target: target.id, amount: value, damage, magical, critical, guarded });
+    events.push({ kind: 'hit', actor: actor.id, target: target.id, amount: value, damage, absorbed, magical, critical, guarded });
   }
 
   function heal(source, target, amount, events, time) {
@@ -577,7 +609,14 @@ globalThis.MistGame = (() => {
     effect(actor, target, '减速', events);
   }
 
-  function cast(actor, target, fighters, events, time, zones, record) {
+  function detonate(target, fighters, events, time, interrupted) {
+    const source = fighters.find(piece => piece.id === target.bomb.source);
+    target.bomb = null;
+    hit(source, target, source.power, events, time, interrupted ? 'misfire' : 'spell');
+    effect(source, target, interrupted ? '哑火' : '引爆', events, 'burst');
+  }
+
+  function cast(actor, target, fighters, events, time, zones, drones, record) {
     const unit = units[actor.type];
     actor.mana = 0;
     const action = { kind: 'skill', actor: actor.id, target: target.id, label: unit.skill };
@@ -601,6 +640,20 @@ globalThis.MistGame = (() => {
     let slowTarget = target;
 
     switch (unit.effect) {
+      case 'jam': {
+        const enemy = foes().filter(piece => !piece.bomb).sort((a,b) => b.mana - a.mana)[0];
+        show(enemy || target);
+        if (!enemy) detonate(target, fighters, events, time, false);
+        else {
+          enemy.bomb = { source: actor.id, until: time + 4 };
+          note(enemy, '发条雷');
+        }
+        break;
+      }
+      case 'drone':
+        drones.push({ actor, next: time, until: time + 5, charges: 2 });
+        show(actor);
+        break;
       case 'rally': {
         const nearby = friends().filter(piece => piece !== actor && distance(actor, piece) <= 1).slice(0, 2);
         for (const friend of [actor, ...nearby]) {
@@ -809,8 +862,28 @@ globalThis.MistGame = (() => {
     }
   }
 
+  // 机蜂脱离施法者独立工作，每次救援重新选人，战斗记录只保存每次实际治疗。
+  function dispatchDrones(fighters, drones, events, time) {
+    for (let i = drones.length - 1; i >= 0; i--) {
+      const drone = drones[i];
+      if (time > drone.until) { drones.splice(i, 1); continue; }
+      if (time < drone.next) continue;
+      let friend;
+      for (const piece of fighters) {
+        if (piece.team !== drone.actor.team || piece.hp <= 0 || piece.hp > piece.maxHp / 2) continue;
+        if (!friend || piece.hp / piece.maxHp < friend.hp / friend.maxHp) friend = piece;
+      }
+      if (!friend) continue;
+      heal(drone.actor, friend, drone.actor.power, events, time);
+      effect(drone.actor, friend, '机蜂急救', events, 'aid');
+      drone.next = time + 1;
+      if (!--drone.charges) drones.splice(i, 1);
+    }
+  }
+
   function periodic(fighters, zones, events, time) {
     for (const piece of fighters) {
+      if (piece.hp > 0 && piece.bomb?.until <= time) detonate(piece, fighters, events, time, false);
       const regen = piece.regen;
       if (piece.hp <= 0 || !regen || time < regen.next - 1e-6) continue;
       heal(fighters.find(source => source.id === regen.source), piece, regen.power, events, time);
@@ -881,6 +954,7 @@ globalThis.MistGame = (() => {
     ];
     const stats = record ? combatStats(fighters) : null;
     let zones = [];
+    const drones = [];
     const snapshot = (events, time) => ({
       units: fighters.filter(unit => unit.hp > 0).map(unit => ({ ...unit })),
       zones: [...new Set(zones.flatMap(zone => [...zone.cells]))],
@@ -893,7 +967,7 @@ globalThis.MistGame = (() => {
     for (let step = 1; step <= Math.ceil(rules.timeLimit / tick); step++) {
       elapsed = step * tick;
       const events = [];
-      if (zones.length || fighters.some(piece => piece.regen)) {
+      if (zones.length || fighters.some(piece => piece.regen || piece.bomb)) {
         periodic(fighters, zones, events, elapsed);
         zones = zones.filter(zone => zone.pulses > 0);
       }
@@ -927,13 +1001,16 @@ globalThis.MistGame = (() => {
           continue;
         }
         if (actor.cooldown > 0) continue;
+        // 先记下本次行动的间隔，反震或哑火触发应急发条时可以立即重置。
+        actor.cooldown += actor.interval;
         if (actor.mana >= 100 && !(actor.silencedUntil > elapsed)) {
-          cast(actor, target, fighters, events, elapsed, zones, record);
+          if (actor.bomb) detonate(actor, fighters, events, elapsed, true);
+          else cast(actor, target, fighters, events, elapsed, zones, drones, record);
         } else {
           attack(actor, target, fighters, events, elapsed, battleRng);
         }
-        actor.cooldown += actor.interval;
       }
+      if (drones.length) dispatchDrones(fighters, drones, events, elapsed);
       if (record) {
         tallyCombatStats(stats, events);
         frames.push(snapshot(events, elapsed));
@@ -962,89 +1039,209 @@ globalThis.MistGame = (() => {
     { lanes: [6, 1, 7, 0, 5, 2, 4, 3], back: 7 },
   ];
 
-  function formationBoard(roster, { lanes, back, flank }) {
+  function formationBoard(roster, { lanes, back, flank = false }) {
     const board = Array(rules.size ** 2).fill(null);
     const used = [0, 0];
     const ordered = [...roster].sort((a, b) =>
       units[b.type].hp * starMultipliers[b.star] - units[a.type].hp * starMultipliers[a.star]);
     for (const piece of ordered) {
       const unit = units[piece.type];
-      const ranged = Number(unit.range > 1 || (flank && unit.role === 'blade'));
+      const ranged = unit.range > 1 || (flank && unit.role === 'blade') ? 1 : 0;
       board[cell(lanes[used[ranged]++], ranged ? back : rules.firstPlayerRow)] = piece;
     }
     return board;
   }
 
-  function blindFormation(player, rival, round, current) {
-    // These boards and battle seeds are generated from public rosters, independently of the actual fight.
-    const scenarios = formationPatterns.map((pattern, index) => ({
-      id: rival.id,
-      seed: Math.imul(index + 1, 0x85ebca6b),
-      board: formationBoard(rival.roster, pattern),
-    }));
-    const variations = synergy(player.roster).blade.level || synergy(rival.roster).blade.level
-      ? [0x6d2b79f5, 0x9e3779b1, 0x27d4eb2d] : [0x6d2b79f5];
-    const tested = new Set();
-    let best;
-    function evaluate(board) {
-      const key = board.map(piece => piece?.id ?? '').join(',');
-      if (tested.has(key)) return;
-      tested.add(key);
-      const trial = { id: player.id, seed: 0x165667b1, board };
-      let wins = 0;
-      let margin = 0;
-      for (const opponent of scenarios) {
-        for (const variation of variations) {
-          const battle = simulate(trial, opponent, false, round, variation);
-          wins += Number(battle.win);
-          margin += battle.margin;
-        }
-      }
-      const result = { board, wins, margin };
-      if (!best || wins > best.wins || (wins === best.wins && margin > best.margin)) best = result;
-      return result;
-    }
+  const formationRoster = player => ({ id: player.id, roster: publicRoster(player) });
+  const layoutKey = board => board.map(piece => piece?.id ?? '').join(',');
 
-    const original = evaluate(current);
-    for (const pattern of formationPatterns) evaluate(formationBoard(player.roster, pattern));
-    {
-      // Explore one more move from the strongest of the standard patterns or the current board.
-      const anchor = best.board;
-      const first = cell(0, rules.firstPlayerRow);
-      for (let slot = first; slot < anchor.length; slot++) {
-        if (!anchor[slot]) continue;
-        for (const [dx, dy] of directions.slice(0, 4)) {
-          const x = slot % rules.size + dx;
-          const y = Math.floor(slot / rules.size) + dy;
-          if (x < 0 || x >= rules.size || y < rules.firstPlayerRow || y >= rules.size) continue;
-          const target = cell(x, y);
-          if (anchor[target] && target < slot) continue;
-          const board = [...anchor];
-          [board[slot], board[target]] = [board[target], board[slot]];
-          evaluate(board);
-        }
-      }
-    }
-    return { best, original, trials: scenarios.length * variations.length, tested: tested.size };
+  // 搜索、独立复测和各自落位使用分开的随机序列。
+  function mixSeed(x) {
+    x = Math.imul(x ^ (x >>> 16), 0x7feb352d);
+    x = Math.imul(x ^ (x >>> 15), 0x846ca68b);
+    return (x ^ (x >>> 16)) >>> 0;
   }
 
-  const formationRoster = player => ({ id: player.id, roster: publicRoster(player) });
-  // Both seats use their own formation and only a coordinate-free snapshot of the rival.
-  const planFormation = (player, publicRival, round) =>
-    blindFormation(formationRoster(player), publicRival, round, player.board);
+  // 双方同时对对手的历史策略作出响应。累计各阵型使用频率，避免双方都只追求克制同一套固定站位。
+  function formationMix(matrix) {
+    const rows = matrix.length, cols = matrix[0].length;
+    const left = Array(rows).fill(1 / rows), right = Array(cols).fill(1 / cols);
+    const a = Array(rows), b = Array(cols);
+    function respond(counts, scores, total) {
+      const best = Math.max(...scores);
+      const weights = scores.map(s => Math.exp((s - best) / (total * .03)));
+      const sum = weights.reduce((x, y) => x+y, 0);
+      for (let i=0; i<counts.length; i++) counts[i] += weights[i] / sum;
+    }
+    const steps = 64;
+    for (let k=1; k<=steps; k++) {
+      a.fill(0);
+      b.fill(0);
+      for (let i=0; i<rows; i++) for (let j=0; j<cols; j++) {
+        const score = matrix[i][j];
+        a[i] += score * right[j];
+        b[j] -= score * left[i];
+      }
+      respond(left, a, k);
+      respond(right, b, k);
+    }
+    return [left, right].map(counts => counts.map(c => c / (steps + 1)));
+  }
+
+  function sampleIndex(weights, roll) {
+    for (let i=0; i<weights.length; i++) if ((roll -= weights[i]) < 0) return i;
+    return weights.length - 1;
+  }
+
+  function formationPool(team) {
+    const choices = [], seen = new Set();
+    function add(board) {
+      if (board.filter(Boolean).length !== team.roster.length) throw Error('推演阵型缺少参战棋子');
+      const key = board.map(p => p ? p.type + p.star : '').join(',');
+      if (seen.has(key)) return false;
+      seen.add(key);
+      choices.push({ id:team.id, seed:0, board });
+      return true;
+    }
+    for (const pattern of formationPatterns) add(formationBoard(team.roster, pattern));
+    function expand(weights, rng) {
+      const ranked = weights.map((_,i) => i).sort((i,j) => weights[j]-weights[i]);
+      const first = cell(0, rules.firstPlayerRow);
+      // 每轮从两个强阵型继续搜索，尝试相邻移动、跨列换位、重新分散前后排。
+      for (let mode=0; mode<3; mode++) {
+        const base = choices[ranked[mode === 2 && ranked.length > 1 ? 1 : 0]].board;
+        const slots = base.flatMap((p,i) => p ? [i] : []);
+        if (!slots.length) break;
+        const pick = list => list[Math.floor(random(rng)*list.length)];
+        for (let attempt=0; attempt<20; attempt++) {
+          const from = pick(slots);
+          let to;
+          if (mode === 0) {
+            const [dx,dy] = pick(directions);
+            const x = from % rules.size + dx;
+            if (x < 0 || x >= rules.size) continue;
+            to = from + dx + dy * rules.size;
+          } else if (mode === 1 && slots.length > 1) to = pick(slots);
+          else to = first + Math.floor(random(rng)*(base.length-first));
+          if (to < first || to >= base.length || to === from) continue;
+          const board = base.slice();
+          [board[from], board[to]] = [board[to], board[from]];
+          if (add(board)) break;
+        }
+      }
+    }
+    return { choices, expand };
+  }
+
+  // 输入只有双方的公开名单。始终按正式战斗的左右席位推演，让先后手、跳跃和超时判定一致。
+  function* planMatch(left, right, round) {
+    const pools = [formationPool(left), formationPool(right)];
+    const [a,b] = pools.map(pool => pool.choices);
+    const critical = Boolean(synergy(left.roster).blade.level || synergy(right.roster).blade.level);
+    const seed = mixSeed(round ^ (left.id << 12) ^ (right.id << 20));
+    const rng = { seed };
+    const matrix = [];
+    let weights;
+    for (let pass=0; pass<=3; pass++) {
+      if (pass) pools.forEach((pool,i) => pool.expand(weights[i],rng));
+      // 只补算新加入的行和列。剩余生命差仅用于区分胜负接近的布阵。
+      for (let i=0; i<a.length; i++) {
+        const row = matrix[i] ??= [];
+        for (let j=row.length; j<b.length; j++) {
+          let score = 0;
+          const reps = critical ? 2 : 1;
+          for (let k=0; k<reps; k++) {
+            const result = simulate(a[i],b[j],false,round,mixSeed(seed ^ (i<<16) ^ (j<<8) ^ k));
+            score += Number(result.win) + .035 * Math.tanh(result.margin / 900);
+          }
+          row.push(score / reps);
+        }
+        yield;
+      }
+      weights = formationMix(matrix);
+    }
+    return { pools, weights, critical, seed, round };
+  }
+
+  // 每席仅用自己的私有种子从策略中落位。不会读取另一席的实际选择，也不会消耗商店或战斗随机数。
+  function chooseLayout(plan, seat, player) {
+    const roll = mixSeed(player.seed ^ plan.seed ^ Math.imul(player.id+1, 0x51ed270b)) / 4294967296;
+    return plan.pools[seat].choices[sampleIndex(plan.weights[seat], roll)];
+  }
+
+  function estimateWin(plan, selected) {
+    const choices = plan.pools[1].choices, weights = plan.weights[1];
+    if (!plan.critical) {
+      // 固定站位时没有战斗随机性，按对方实际采用各阵型的概率求和，无需重复抽样。
+      return choices.reduce((p, rival, i) =>
+        p + weights[i] * Number(simulate(selected, rival, false, plan.round).win), 0);
+    }
+    // 选阵已经结束。分层抽取对方阵型，使用未参与搜索的暴击序列，复测结果绝不参与选阵。
+    const samples = 96;
+    let wins = 0;
+    for (let k=0; k<samples; k++) {
+      const index = sampleIndex(weights, (k + .5) / samples);
+      const variation = mixSeed(plan.seed ^ 0xa5a50000 ^ k);
+      wins += Number(simulate(selected, choices[index], false, plan.round, variation).win);
+    }
+    return (wins + .5) / (samples + 1);
+  }
+
+  function formationKey(left, right, round) {
+    return JSON.stringify([round,left,right]);
+  }
+
+  function recommendation(plan, player, key) {
+    const chosen = chooseLayout(plan, 0, player);
+    const probability = estimateWin(plan, chosen);
+    return { key, slots:chosen.board.map(piece => piece?.id ?? null),
+      winRate:Math.round(100*probability), tested:plan.pools[0].choices.length };
+  }
+
+  function formationForecast(state) {
+    const rec = state.formation;
+    return state.rostersLocked && rec?.applied && rec.slots.join(',') === layoutKey(state.board)
+      ? rec.winRate : null;
+  }
+
+  function finishSteps(iterator) {
+    let result;
+    do { result = iterator.next(); } while (!result.done);
+    return result.value;
+  }
+
+  function formatForecast(rate) {
+    if (rate === 0) return '预计胜率低于 1%';
+    if (rate === 100) return '预计胜率高于 99%';
+    return `预计胜率约 ${rate}%`;
+  }
 
   function arrangeFormation(state) {
     if (state.phase !== 'prepare' || !state.rostersLocked) return failure('锁定参战棋子后才能一键整理。');
-    const { best, original, trials, tested } = planFormation(state, formationRoster(opponent(state)), state.round);
-    const changed = best.board !== original.board;
-    if (changed) state.board = best.board;
-    const message = changed
-      ? `已整理队形。样本胜局 ${original.wins}/${trials} → ${best.wins}/${trials}。`
-      : `已保留当前站位。样本胜局 ${original.wins}/${trials}。`;
-    return { ...success(message), changed, beforeWins: original.wins, afterWins: best.wins, trials, tested };
+    const left = formationRoster(state), right = formationRoster(opponent(state));
+    const key = formationKey(left,right,state.round);
+    // 兼容旧存档，手动挪动后也能恢复同一方案，不会在上次结果上再走一步。
+    if (state.formation?.key !== key) {
+      const plan = finishSteps(planMatch(left,right,state.round));
+      state.formation = recommendation(plan,state,key);
+    }
+    const rec = state.formation;
+    const changed = layoutKey(state.board) !== rec.slots.join(',');
+    if (changed) {
+      const pieces = new Map(allies(state).map(p => [p.id,p]));
+      state.board = rec.slots.map(id => pieces.get(id) ?? null);
+    }
+    rec.applied = true;
+    const message = `${changed ? '已整理队形' : '已是推荐站位'} · ${formatForecast(rec.winRate)}`;
+    return { ...success(message), changed, winRate:rec.winRate, tested:rec.tested };
   }
 
   function lockRosters(state) {
+    return finishSteps(lockSteps(state));
+  }
+
+  // 页面可以在矩阵行之间让出主线程，离线测试和界面执行完全相同的搜索。
+  function* lockSteps(state) {
     if (!canRecruit(state)) return failure('参战棋子已经锁定。');
     restoreOpeningLevel(state);
     const deployed = allies(state).length;
@@ -1058,8 +1255,11 @@ globalThis.MistGame = (() => {
     const publicTeams = new Map([...players].map(([id, player]) => [id, formationRoster(player)]));
     const plans = new Map();
     for (const { left, right, ghost } of matchups) {
-      if (left) plans.set(left, planFormation(players.get(left), publicTeams.get(right), state.round).best.board);
-      if (!ghost) plans.set(right, planFormation(players.get(right), publicTeams.get(left), state.round).best.board);
+      const a = publicTeams.get(left), b = publicTeams.get(right);
+      const plan = yield* planMatch(a,b,state.round);
+      if (left) plans.set(left, chooseLayout(plan,0,players.get(left)).board);
+      else state.formation = recommendation(plan,state,formationKey(a,b,state.round));
+      if (!ghost) plans.set(right, chooseLayout(plan,1,players.get(right)).board);
     }
     for (const [id, board] of plans) players.get(id).board = board;
     state.rostersLocked = true;
@@ -1119,7 +1319,7 @@ globalThis.MistGame = (() => {
       settle(first, other.win, other.lostHealth, state.round);
       if (!ghost) settle(second, !other.win, other.lostHealth, state.round);
     }
-    state.history.push({ win: battle.win, opponent: state.opponent, stats: battle.stats ?? [] });
+    state.history.push({ win: battle.win, opponent: state.opponent, stats: battle.stats ?? [], forecast:formationForecast(state) });
     state.result = { ...result, dealtHealth: opponentResult.lostHealth, win: battle.win, timeout: battle.timeout };
     state.phase = 'result';
   }
@@ -1141,6 +1341,7 @@ globalThis.MistGame = (() => {
     state.phase = 'prepare';
     state.result = null;
     state.rostersLocked = false;
+    delete state.formation;
     if (!state.locked) rollShop(state);
     state.locked = false;
     for (const bot of state.bots.filter(bot => bot.health > 0)) {
@@ -1151,5 +1352,5 @@ globalThis.MistGame = (() => {
     return true;
   }
 
-  return { create, allies, cell, canRecruit, buy, boardRecruitError, train, refresh, move, sell, sellValue, synergy, lineup, publicRoster, opponent, standings, simulate, arrangeFormation, lockRosters, restoreOpeningLevel, beginBattle, conclude, interest, streakOf, outcome, advance, combatStats, tallyCombatStats, matchCombatStats, tick };
+  return { create, allies, cell, canRecruit, buy, boardRecruitError, train, refresh, move, moveError, sell, sellValue, synergy, lineup, publicRoster, opponent, standings, simulate, arrangeFormation, formationForecast, formatForecast, lockRosters, lockSteps, restoreOpeningLevel, beginBattle, conclude, interest, streakOf, outcome, advance, combatStats, tallyCombatStats, matchCombatStats, tick };
 })();

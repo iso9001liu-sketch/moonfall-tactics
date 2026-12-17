@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 440" fill="none">
+  <defs>
+    <linearGradient id="bronze">
+      <stop stop-color="#382821"/><stop offset=".24" stop-color="#e1b97c"/>
+      <stop offset=".46" stop-color="#67503d"/><stop offset=".75" stop-color="#bf8f57"/>
+      <stop offset="1" stop-color="#322420"/>
+    </linearGradient>
+    <radialGradient id="floor">
+      <stop stop-color="#06070a"/><stop offset=".49" stop-color="#1b191d"/>
+      <stop offset=".91" stop-color="#544845"/><stop offset="1" stop-color="#19191e"/>
+    </radialGradient>
+    <linearGradient id="candle" x2="0" y2="1">
+      <stop stop-color="#ffd888"/><stop offset="1" stop-color="#8a5426" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="flame">
+      <stop stop-color="#fff7c0"/><stop offset=".13" stop-color="#ffb058" stop-opacity=".8"/>
+      <stop offset=".4" stop-color="#fb7336" stop-opacity=".24"/><stop offset="1" stop-color="#db541c" stop-opacity="0"/>
+    </radialGradient>
+    <g id="taper">
+      <rect x="-2" y="2" width="4" height="34" fill="url(#candle)"/>
+      <circle cy="-3" r="31" fill="url(#flame)"/>
+      <path d="M0 1Q-5-3 1-12Q4-3 0 1" fill="#fffad2"/>
+    </g>
+    <g id="arch">
+      <path fill="#090b13" opacity=".54" d="M0 0H220Q48 70 48 206V402H0Z"/>
+      <g stroke="#deb576" opacity=".54">
+        <path d="M18 355V207Q18 52 177 0M39 356V204Q39 61 206 0M48 360V206Q48 70 220 0M49 206H13M49 212H13M49 216H13"/>
+        <path d="M33 351V199Q33 54 196 0" stroke-width="4" opacity=".49"/>
+        <path d="M55 357V210Q55 79 220 9" stroke-dasharray="1 6" stroke-width="3"/>
+        <path d="M27 185 17 162 27 138 36 162ZM27 151V174M26 222V341" opacity=".75"/>
+        <path d="M64 308V195Q70 90 220 18M81 166Q89 78 220 27" opacity=".53"/>
+      </g>
+      <use href="#taper" x="29" y="315"/><use href="#taper" x="48" y="298"/>
+      <use href="#taper" x="64" y="328"/><use href="#taper" x="41" y="341"/>
+    </g>
+  </defs>
+  <use href="#arch"/><use href="#arch" transform="translate(440 0) scale(-1 1)"/>
+  <path d="M220 0 227 15 220 31 213 15Z" fill="#ddb278" opacity=".76"/>
+  <ellipse cx="220" cy="396" rx="174" ry="34" fill="#09090d"/>
+  <ellipse cx="220" cy="391" rx="171" ry="32" stroke="url(#bronze)" stroke-width="3"/>
+  <ellipse cx="220" cy="386" rx="171" ry="32" fill="url(#floor)" stroke="url(#bronze)" stroke-width="2"/>
+  <g stroke="#e4b975" opacity=".64" transform="translate(220 386) scale(1 .185)">
+    <circle r="157" stroke-width="3"/><circle r="149" stroke-width="9" stroke-dasharray="2 9"/>
+    <circle r="142" stroke-width="3"/><circle r="118" stroke-width="2"/>
+    <path d="M0-138 97 97H-97ZM0 138 97-97H-97ZM138 0-97 97V-97ZM-138 0 97-97V97Z" stroke-width="2"/>
+  </g>
+</svg>

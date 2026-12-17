@@ -24,6 +24,7 @@ const effects = {
   astral: (p, u, n) => [p.mana, n],
   stone: (p, u, n) => [p.spellReduction, n / 100],
   tide: (p, u, n) => [p.attackMana, combat.attackMana + n],
+  goblin: (p, u, n) => [p.spring, n],
   guard: (p, u, n) => [p.armor, u.armor + n],
   blade: (p, u, n) => [p.critChance, n / 100],
   hunter: (p, u, n) => [p.interval, u.interval * (1 - n / 100)],

@@ -6,14 +6,14 @@
   <meta name="description" content="雾境棋局是一款八人自走棋游戏，招募棋子、编排阵容，与七名电脑玩家争夺冠军。">
   <meta name="theme-color" content="#101318">
   <title>雾境棋局 · Mistbound Tactics</title>
-  <link rel="stylesheet" href="styles.css?v=trait-labels">
-  <script defer src="data.js?v=star-skills"></script>
-  <script defer src="engine.js?v=star-skills"></script>
-  <script defer src="miniatures.js?v=1"></script>
-  <script defer src="models.js?v=leap"></script>
-  <script defer src="spells.js?v=1"></script>
-  <script defer src="battle-art.js?v=leap"></script>
-  <script defer src="game.js?v=star-skills"></script>
+  <link rel="stylesheet" href="styles.css?v=formation">
+  <script defer src="data.js?v=goblin"></script>
+  <script defer src="engine.js?v=formation"></script>
+  <script defer src="miniatures.js?v=goblin"></script>
+  <script defer src="models.js?v=goblin"></script>
+  <script defer src="spells.js?v=goblin"></script>
+  <script defer src="battle-art.js?v=goblin"></script>
+  <script defer src="game.js?v=formation"></script>
 </head>
 <body>
   <header class="topbar">
@@ -79,7 +79,9 @@
             <canvas id="battle-spells" aria-hidden="true" hidden></canvas>
             <div class="board-banner" id="board-banner" hidden></div>
           </div>
-          <div class="board-label player-label"><i></i> 我方阵地 <b id="board-count"></b></div>
+          <div class="board-label player-label"><i></i> 我方阵地
+            <span id="forecast" role="status" hidden></span><b id="board-count"></b>
+          </div>
         </div>
         <div class="bench-area">
           <div class="bench-head">
@@ -117,6 +119,7 @@
           <button type="button" class="quiet" data-action="train" id="train"><span>⇧ 经验</span> <b>◉ 4</b><kbd>F</kbd></button>
         </div>
       </div>
+      <p class="shop-hint">点按买入备战席 · 直接拖到棋盘上阵 · 拖到棋子上替换</p>
       <div class="shop-cards" id="shop"></div>
     </section>
     <footer class="footer"><span>点棋子查看属性 · 拖动或用「移动棋子」布阵</span><span>空格 开战 / 继续 · Esc 取消移动或选择</span></footer>

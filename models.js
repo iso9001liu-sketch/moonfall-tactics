@@ -3,8 +3,10 @@ globalThis.Mist3D = (() => {
   const vertex = `
     attribute vec3 pos, normal, color;
     attribute float material, joint;
-    uniform vec4 scene, camera, pose;
-    varying vec3 ink;
+    uniform vec4 scene;
+    uniform mediump vec4 camera, pose;
+    varying vec3 albedo, surface, local;
+    varying float kind;
     mat2 spin(float a) {
       float s = sin(a), c = cos(a);
       return mat2(c,s,-s,c);
@@ -15,10 +17,10 @@ globalThis.Mist3D = (() => {
       float walk=pose.x, swing=pose.y, breathe=pose.z, magic=pose.w;
       if (joint==1.) {
         mat2 r=spin(.035*breathe-.14*magic+.1*swing);
-        v.yz=vec2(2.,0.)+r*(v.yz-vec2(2.,0.));
+        v.yz=vec2(2.3,0.)+r*(v.yz-vec2(2.3,0.));
         n.yz=r*n.yz;
       } else if (joint==2. || joint==3.) {
-        vec3 pivot=vec3(side*.63,1.62,0.);
+        vec3 pivot=vec3(side*.63,1.95,0.);
         mat2 r=spin(side*.53*walk-.84*magic-(side>0. ? 0.93 : .38)*swing);
         mat2 tilt=spin(side*(.36*magic+.045*breathe-.29*swing));
         v-=pivot;
@@ -29,11 +31,11 @@ globalThis.Mist3D = (() => {
         n.xy=tilt*n.xy;
       } else if (joint==4. || joint==5.) {
         mat2 r=spin(-side*.59*walk);
-        v.yz=vec2(.92,0.)+r*(v.yz-vec2(.92,0.));
+        v.yz=vec2(1.12,0.)+r*(v.yz-vec2(1.12,0.));
         n.yz=r*n.yz;
       } else if(joint==6.) {
         mat2 r=spin(.052*breathe+.24*abs(walk)+.21*magic);
-        v.yz=vec2(1.81,-.32)+r*(v.yz-vec2(1.81,-.32));
+        v.yz=vec2(2.22,-.32)+r*(v.yz-vec2(2.22,-.32));
         n.yz=r*n.yz;
       }
       if (joint<4. || joint==6.) {
@@ -47,30 +49,73 @@ globalThis.Mist3D = (() => {
       n.xz=turn*n.xz;
       v.yz=look*v.yz;
       n.yz=look*n.yz;
-      if(n.z<0.) n=-n;
       gl_Position=vec4(2.*(scene.xy+v.xy*scene.z)-1.,scene.w-.034*v.z,1.);
-      vec3 key=normalize(vec3(-.48,.83,.56));
-      vec3 halfLight=normalize(key+vec3(0,0,1));
-      float metal=material==1.?1.:0.;
-      float diffuse=max(dot(n,key),0.);
-      float glint=pow(max(dot(n,halfLight),0.),16.+14.*metal);
-      float rim=pow(1.-n.z,3.)*max(0.,dot(n,vec3(.8,.72,.07)));
-      float sky=.5+.5*n.y;
-      float occlusion=.84+.16*smoothstep(-.1,1.6,pos.y);
-      vec3 base=color*(mix(vec3(.46,.45,.58),vec3(.81,.83,.96),sky)+diffuse*vec3(.56,.49,.36))*occlusion;
-      ink=base+vec3(1.,.94,.81)*glint*(.092+metal*.58)+rim*vec3(.42,.51,.64);
-      if(material==2.) ink=color*1.08+vec3(.08,.06,.04);
-      if(material==3.) ink=mix(ink,color,.55);
-      ink=mix(ink,vec3(1.,.92,.78),camera.z)+.19*magic*color;
-      ink=mix(ink,vec3(.37,.83,1.)*(.55+.55*sky),camera.w);
+      surface=n;
+      local=pos;
+      albedo=color;
+      kind=material;
     }`;
   const fragment = `
     precision mediump float;
-    varying vec3 ink;
-    void main() {gl_FragColor=vec4(ink,1.);}
+    varying vec3 albedo, surface, local;
+    varying float kind;
+    uniform sampler2D grain;
+    uniform mediump vec4 camera, pose;
+    void main() {
+      vec2 uv=local.xy+local.z*vec2(.48,-.39);
+      vec3 grainA=texture2D(grain,uv*.62).rgb-.5;
+      vec3 grainB=texture2D(grain,(local.yz+local.x*vec2(-.62,.31))*.27).rgb-.5;
+      float metal=1.-step(.4,abs(kind-1.));
+      float cloth=1.-step(.4,kind);
+      float rock=step(4.5,kind);
+      float weather=.66*grainA.r+.55*grainB.r;
+      vec3 n=normalize(surface);
+      if(n.z<0.) n=-n;
+      n=normalize(n+vec3(grainA.g,grainB.g,0.)*(.066+metal*.17+rock*.34));
+      float sun=max(0.,dot(n,normalize(vec3(-.55,.74,.46))));
+      float sky=.5+.5*n.y;
+      float edge=pow(max(0.,1.-n.z),2.)*smoothstep(-.36,.6,n.x+.7*n.y);
+      float cavity=1.-.3*(1.-smoothstep(.01,.48,abs(local.y-2.18)))*(1.-smoothstep(.33,.88,length(local.xz)));
+      cavity*=.62+.38*smoothstep(.02,.7,local.y);
+      float textureValue=1.+(.53+rock*.62)*weather+.18*grainA.g+.29*grainA.b*cloth;
+      vec3 light=mix(vec3(.31,.28,.38),vec3(.67,.76,.89),sky)+vec3(.81,.65,.44)*sun;
+      float gloss=pow(max(0.,dot(n,normalize(vec3(-.48,.57,1.)))),30.);
+      float band=smoothstep(.04,.21,n.y)-smoothstep(.21,.41,n.y);
+      vec3 reflection=vec3(.9,.85,.76)*gloss+albedo*(band*.44-.18+sky*.09);
+      vec3 ink=albedo*light+reflection*metal+gloss*.09*step(3.5,kind);
+      ink*=textureValue*cavity;
+      ink+=edge*vec3(.41,.57,.71)*(.63+metal*.59);
+      if(abs(kind-2.)<.4) ink=albedo*(.92+sun*.32)+vec3(.08,.066,.04);
+      if(abs(kind-3.)<.4) ink=mix(ink,albedo,.50);
+      ink=mix(ink,vec3(1.,.92,.78),camera.z)+pose.w*(.08*albedo+.41*edge*vec3(1.,.74,.44));
+      gl_FragColor=vec4(mix(ink,vec3(.37,.83,1.)*(.55+.55*sky),camera.w),1.);
+    }
   `;
-  const tall = new Set(['warden','sentinel','dancer','frost','void','grove','thorn','cinder','oracle','tidesage','lancer','tidebow']);
+  // 共用一张无缝纹理，三个通道依次是斑驳色差、细颗粒和斜纹。远景由 mipmap 滤去细节。
+  function fabric() {
+    let seed=319;
+    const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+    const tile=new Uint8Array(256*256*3);
+    const layers=[8,16,32,64,128].map(size=>{
+      const noise=Float32Array.from({length:size*size},random);
+      const at=(x,y)=>noise[(y%size)*size+x%size];
+      return (x,y)=>{
+        const u=x*size/256,v=y*size/256,i=Math.floor(u),j=Math.floor(v);
+        const row=k=>at(i,k)*(1-u+i)+at(i+1,k)*(u-i);
+        return row(j)*(1-v+j)+row(j+1)*(v-j);
+      };
+    });
+    for(let y=0,k=0;y<256;y++)for(let x=0;x<256;x++){
+      tile[k++]=51*layers.reduce((v,sample)=>v+sample(x,y),0);
+      tile[k++]=random()*255;
+      tile[k++]=(x+y)%4<2?224:32;
+    }
+    return tile;
+  }
+  const tile=fabric();
+  const tall = new Set(['warden','sentinel','dancer','frost','void','grove','thorn','cinder','oracle','tidesage','lancer','tidebow','stonehex','seer','tinker','saboteur']);
   function renderer(canvas) {
+    const distant=canvas.id==='battle-models';
     const gl = canvas.getContext('webgl',{alpha:true, antialias:true, premultipliedAlpha:true});
     if (!gl) return null;
     const program = gl.createProgram();
@@ -85,6 +130,9 @@ globalThis.Mist3D = (() => {
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);
+    gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,256,256,0,gl.RGB,gl.UNSIGNED_BYTE,tile);
+    gl.generateMipmap(gl.TEXTURE_2D);
     gl.enable(gl.DEPTH_TEST);
     const buffers = new Map();
     const attributes = [['pos',3,0],['normal',3,3],['color',3,6],['material',1,9],['joint',1,10]]
@@ -100,7 +148,7 @@ globalThis.Mist3D = (() => {
     }
     function draw(id, x=.5, y=.058, height=.925, yaw=.27, pitch=.16, anim={}) {
       if(!buffers.has(id)) {
-        const data=MistFigures.build(id);
+        const data=MistFigures.build(id,distant);
         const buffer=gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
         gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
@@ -109,7 +157,7 @@ globalThis.Mist3D = (() => {
       const {buffer,count}=buffers.get(id);
       gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
       for (const [loc,size,offset] of attributes) gl.vertexAttribPointer(loc,size,gl.FLOAT,false,44,offset);
-      gl.uniform4f(scene,x,y,height/(tall.has(id)?3.93:3.64),.65-1.3*(1-y));
+      gl.uniform4f(scene,x,y,height/(id==='lancer'?4.23:tall.has(id)?3.98:3.76),.65-1.3*(1-y));
       gl.uniform4f(camera,yaw,pitch,anim.flash||0,anim.ice||0);
       gl.uniform4f(pose,anim.walk||0,anim.swing||0,anim.idle||0,anim.cast||0);
       gl.drawArrays(gl.TRIANGLES,0,count);
@@ -210,11 +258,15 @@ globalThis.Mist3D = (() => {
     const view=getScene(stage);
     if (!view || reduced.matches) return stop();
     animation=requestAnimationFrame(renderBattle);
-    if (lastDraw && (time-lastDraw < (preparing ? 39 : 15) || (preparing && gallery.open))) return;
+    // 拖拽时保留棋盘的上一帧，让指尖预览优先响应。
+    if (lastDraw && (time-lastDraw < (preparing ? 39 : 15) ||
+      (preparing && (gallery.open || document.body.classList.contains('dragging-piece'))))) return;
     lastDraw=time;
     const big=board.classList.contains('hide-labels');
     const size=MistData.rules.size;
-    view.clear(Math.min(1440, Math.round(board.clientWidth*Math.min(2,devicePixelRatio+0.5))));
+    const width=board.clientWidth;
+    const vitals=Math.max(.16,11*size/width);
+    view.clear(Math.min(1440, Math.round(width*Math.min(2,devicePixelRatio+0.5))));
     for(const [id,f] of fighters) {
       if (preparing) {
         const idle = Math.sin(time*.003+f.phase);
@@ -232,7 +284,7 @@ globalThis.Mist3D = (() => {
       const arc=m?.leap ? 4*t*(1-t) : 0;
       const lift=arc*.68 + (a?.skill ? 0.052*pulse : 0);
       view.draw(f.type,(x+.5)/size,1-(y+(big ? 0.92 : .73)-lift)/size,
-        (big ? 0.83 : .652)*(1-fall)*(1+.19*arc)/size,f.yaw+.65*fall,.22+arc*.35,{
+        (big ? .94-vitals : .76-vitals)*(1-fall)*(1+.19*arc)/size,f.yaw+.65*fall,.22+arc*.35,{
           idle:f.frozen?0:Math.sin(time*.0038+f.phase),
           walk:m?.leap ? arc : Math.sin(t*Math.PI*2), swing:a?.skill?0:pulse, cast:a?.skill?pulse:0,
           flash:f.struck?Math.max(0,1-(time-f.struck)/158)*.56:0,ice:f.frozen ? 0.63 : 0,
@@ -244,7 +296,7 @@ globalThis.Mist3D = (() => {
   const viewer = document.createElement('canvas');
   viewer.className='turntable';
   viewer.setAttribute('aria-label','左右拖动旋转模型');
-  let spin = 0, drag, yaw, tilt, demoAt, current, container;
+  let spin = 0, drag, yaw, tilt, demoAt, current, container, lastPaint=0, quality=2;
   viewer.addEventListener('pointerdown', e=>{
     if (!e.isPrimary) return;
     viewer.setPointerCapture(e.pointerId);
@@ -263,7 +315,9 @@ globalThis.Mist3D = (() => {
     const motion=!reduced.matches;
     const idle=motion?Math.sin(now*.0033):0;
     const cast=motion&&demoAt?Math.sin(Math.PI*Math.min(1,Math.max(0,(now-demoAt)/840))):0;
-    view.clear(Math.min(960,Math.max(400,Math.round(viewer.clientWidth*2))));
+    if(lastPaint && motion && now-lastPaint>78 && quality>1)quality=1;
+    lastPaint=now;
+    view.clear(Math.min(960,Math.max(320,Math.round(viewer.clientWidth*quality))));
     view.draw(current,.5,.093+cast*.05,.816,yaw+(drag?0:idle*.05),tilt,{idle,cast});
     if(motion) spin=requestAnimationFrame(drawFigure);
   }
@@ -274,7 +328,7 @@ globalThis.Mist3D = (() => {
   }
   function preview(parent, id) {
     closeViewer();
-    current=id; yaw=.29; tilt=.16; demoAt=0;
+    current=id; yaw=.29; tilt=.16; demoAt=0; lastPaint=0;
     if (!getScene(viewer)) return;
     container=parent;
     parent.classList.add('in-3d');

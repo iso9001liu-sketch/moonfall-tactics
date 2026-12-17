@@ -6,7 +6,7 @@
   const ui = Object.fromEntries([
     'stats', 'traits', 'trait-total', 'inspector', 'round-label', 'match-title', 'phase', 'board', 'fighters', 'board-banner',
     'enemy-roster', 'enemy-pieces', 'enemy-zone-cover', 'labels', 'gallery',
-    'board-count', 'bench-count', 'bench', 'arrange', 'move-piece', 'move-hint', 'sell', 'alive-count', 'players', 'report', 'battle', 'speed', 'shop', 'odds',
+    'board-count', 'forecast', 'bench-count', 'bench', 'arrange', 'move-piece', 'move-hint', 'sell', 'alive-count', 'players', 'report', 'battle', 'speed', 'shop', 'odds',
     'lock', 'refresh', 'train', 'toast', 'modal', 'modal-title', 'modal-content',
     'combat-meter', 'meter-context', 'meter-table', 'meter-player', 'meter-enemy',
   ].map(id => [id, byId(id)]));
@@ -16,8 +16,7 @@
   let selection = null;
   let inspected = null;
   let moving = false;
-  let dragged = null;
-  let shopDrag = null;
+  let pieceDrag = null;
   let swallowDragClick = false;
   let speedIndex = 0;
   let playback = null;
@@ -58,7 +57,7 @@
   }
 
   function portrait(unit) {
-    return `<img class="portrait" src="assets/models/${unit.id}.webp" alt="" draggable="false">`;
+    return `<img class="portrait" src="assets/models/${unit.id}.webp?v=forge" alt="" draggable="false">`;
   }
 
   function token(piece, { enemy = false, labeled = false } = {}) {
@@ -168,15 +167,18 @@
         const hiddenFoe = foe && preparation;
         const canDrag = piece && !foe && preparation && (zone === 'board' || !state.rostersLocked);
         return `${open} class="${classes}" data-zone="${zone}" data-index="${index}" ${hiddenFoe ? 'aria-hidden="true"' : `aria-label="${slotName}，${label}"`}
-          ${!interactive && close === '</button>' ? 'disabled' : ''} ${canDrag ? 'draggable="true"' : ''}>${content}${close}`;
+          ${!interactive && close === '</button>' ? 'disabled' : ''} ${canDrag ? 'data-drag-piece' : ''}>${content}${close}`;
       }).join('');
     }
     ui['board-count'].textContent = `${deployed} / ${state.level}`;
     if (preparation) Mist3D.prepare(state.board, selection?.zone === 'board' ? selection.index : null);
     ui['bench-count'].textContent = `${state.bench.filter(Boolean).length} / ${rules.benchSize}`;
-    ui.arrange.disabled = arranging || !preparation || !state.rostersLocked || !deployed;
+    const forecast = preparation ? game.formationForecast(state) : null;
+    ui.forecast.hidden = forecast == null;
+    ui.forecast.textContent = forecast == null ? '' : game.formatForecast(forecast);
+    ui.arrange.disabled = arranging || !preparation || !state.rostersLocked || !deployed || forecast != null;
     ui.arrange.title = state.rostersLocked ? '电脑已按相同规则整理。双方仅根据参战棋子和星级推演，不读取对方站位。' : '锁定出战棋子后开放';
-    ui.arrange.textContent = arranging ? '推演中…' : '一键整理';
+    ui.arrange.textContent = forecast != null ? '已整理' : '一键整理';
     const selected = preparation && selection ? state[selection.zone][selection.index] : null;
     const sellable = game.canRecruit(state) && selected;
     ui.sell.disabled = !sellable;
@@ -258,7 +260,7 @@
       if (!unit) return '<div class="shop-empty"><span aria-hidden="true">◇</span><span>已招募</span></div>';
       const canAfford = state.gold >= unit.cost;
       const tags = [traits[unit.faction], traits[unit.role]].map(trait => `<span style="--tag:${trait.color}"><i>${trait.icon}</i> ${trait.name}</span>`).join('');
-      return `<button type="button" class="shop-card tier-${unit.cost}" style="${heraldry(unit)}" data-buy="${index}" title="${unit.skill} · ${unit.description} · 拖到己方空格可直接上阵" ${!prepare || !canAfford ? 'disabled' : ''}>
+      return `<button type="button" class="shop-card tier-${unit.cost}" style="${heraldry(unit)}" data-buy="${index}" data-drag-piece title="${unit.skill} · ${unit.description} · 点按买入备战席，拖到棋盘直接上阵或替换" ${!prepare || !canAfford ? 'disabled' : ''}>
         <span class="card-art">${portrait(unit)}</span><span class="card-cost">◉ ${unit.cost}</span>
         <span class="card-name">${unit.name}</span><span class="card-tags">${tags}</span>
       </button>`;
@@ -376,26 +378,32 @@
   }
 
   function arrangeAction() {
-    if (!state.rostersLocked) return;
-    const match = state;
-    moving = false;
+    if (!state.rostersLocked || arranging) return;
+    inspected = null;
+    runAction(game.arrangeFormation(state), true);
+  }
+
+  async function lockAction() {
+    if (arranging) return;
     arranging = true;
-    renderSlots();
-    requestAnimationFrame(() => setTimeout(() => {
+    finishPieceDrag();
+    ui.battle.disabled = true;
+    ui.battle.textContent = '正在推演双方阵型…';
+    const steps = game.lockSteps(state);
+    try {
+      let part;
+      do {
+        await new Promise(resolve => setTimeout(resolve, 12));
+        const until = performance.now() + 38;
+        do { part = steps.next(); } while (!part.done && performance.now() < until);
+      } while (!part.done);
       arranging = false;
-      if (state !== match || state.phase !== 'prepare') {
-        renderSlots();
-        return;
-      }
-      const result = game.arrangeFormation(state);
-      if (result.changed) {
-        inspected = null;
-        runAction(result, true);
-      } else {
-        renderSlots();
-        notice(result.message);
-      }
-    }, 0));
+      runAction(part.value, true);
+    } finally {
+      arranging = false;
+      ui.battle.disabled = false;
+      renderReport();
+    }
   }
 
   function playFrame(frame, interval) {
@@ -410,15 +418,20 @@
       if (!node) {
         node = document.createElement('div');
         node.className = 'fighter';
-        node.innerHTML = `${token(piece, { enemy: piece.team === 'enemy', labeled: true })}<span class="fighter-health"><i></i></span><span class="fighter-mana"><i></i></span>`;
+        node.innerHTML = `${token(piece, { enemy: piece.team === 'enemy', labeled: true })}
+          <span class="fighter-vitals">
+            <span class="fighter-health" data-max="${piece.maxHp}"><i></i><b><span class="hp-current"></span><span class="hp-max">/${piece.maxHp}</span></b></span>
+            <span class="fighter-mana"><i></i></span>
+          </span>`;
         node.dataset.type = piece.type;
         ui.fighters.append(node);
         fighterNodes.set(piece.id, node);
       }
       MistArt.position(node, piece);
-      node.querySelector('.fighter-health i').style.width = `${100 * piece.hp / piece.maxHp}%`;
+      MistArt.health(node, piece.hp);
       node.querySelector('.fighter-mana i').style.width = `${piece.mana}%`;
       node.classList.toggle('shielded', piece.shield > 0);
+      node.classList.toggle('jammed', Boolean(piece.bomb));
       node.classList.toggle('slowed', piece.slowUntil > frame.time);
       node.classList.toggle('frozen', piece.frozenUntil > frame.time);
       node.classList.toggle('silenced', piece.silencedUntil > frame.time);
@@ -431,25 +444,20 @@
     }
     MistSpells.frame(frame, speeds[speedIndex]);
     MistArt.effects(ui.fighters, fighterNodes, frame.events, speeds[speedIndex]);
+    MistArt.feedback(fighterNodes, frame.events, speeds[speedIndex]);
     for (const event of frame.events) {
-      const target = fighterNodes.get(event.target);
       if (event.kind === 'skill') {
         const log = byId('combat-event');
         if (log) log.textContent = `「${event.label}」发动！`;
-      } else if (target) {
-        const flash = document.createElement('span');
-        flash.className = `hit-value ${event.magical ? 'magic' : ''} ${event.kind === 'heal' ? 'heal' : ''} ${event.critical ? 'critical' : ''} ${event.kind === 'effect' ? 'effect' : ''}`;
-        const prefix = event.guarded ? '抗暴 ' : event.critical ? '暴击 ' : event.kind === 'heal' ? '+' : '';
-        flash.textContent = event.label ?? `${prefix}${event.amount}`;
-        target.append(flash);
-        setTimeout(() => flash.remove(), 450);
       }
     }
     for (const [id, node] of fighterNodes) {
       if (live.has(id)) continue;
       fighterNodes.delete(id);
+      // 回放只保留存活单位，在淡出前补上最后一次归零。
+      MistArt.health(node, 0);
       node.classList.add('fallen');
-      setTimeout(() => node.remove(), 250);
+      setTimeout(() => node.remove(), 350);
     }
   }
 
@@ -474,7 +482,8 @@
     ui.fighters.style.setProperty('--step', `${interval}ms`);
     playFrame(frame, interval);
     if (game.tallyCombatStats(playback.stats, frame.events)) renderCombatMeter({ statsOnly: true });
-    timer = setTimeout(step, interval);
+    const ended = playback.index === playback.battle.frames.length;
+    timer = setTimeout(step, ended ? Math.max(interval, 320 / Math.sqrt(speeds[speedIndex])) : interval);
   }
 
   function battleAction() {
@@ -488,7 +497,7 @@
       render();
       return;
     }
-    if (!state.rostersLocked) return runAction(game.lockRosters(state), true);
+    if (!state.rostersLocked) return lockAction();
     save();
     const battle = game.beginBattle(state);
     if (!battle) return notice('至少上阵 1 枚棋子才能开战。');
@@ -516,7 +525,7 @@
     const streakTiers = rules.streakRewards.map(([rounds, gold]) => `${rounds} 场时 +${gold} 金币`).join('、');
     showDialog('玩法', `<div class="guide"><p>你和 7 名电脑玩家各有 ${state.startingHealth} 点初始生命。每轮先锁定参战棋子，然后公开双方阵容。最后存活的一方夺冠。</p>
       <ul><li><b>招募</b> · 每人开局随机获发两枚不同的 1 费棋子。商店从 3 级只出 1 费开始，4、5、6 级分别解锁 2、3、4 费。当前等级决定新商品的概率。凑齐 3 枚同星同名棋子会自动升星，最高 3 星。</li>
-      <li><b>布阵</b> · 锁定阵容后可调整场上棋子的站位。对手站位开战时揭晓。「一键整理」根据敌方参战棋子和多种可能站位推演。</li>
+      <li><b>布阵</b> · 双方只看公开阵容，锁定时会自动推演多轮。点一次「一键整理」即可采用推荐站位。预计胜率考虑了电脑可能采用的阵型和暴击波动，单局仍可能出现意外。手动换位后估计会隐藏，再点可恢复推荐站位。</li>
       <li><b>羁绊</b> · 种族和职业羁绊按上阵的不同棋子计数，同名棋子只算一次。每个羁绊只取已达成的最高档。满级前仅对应成员受益，满级后对全队生效。</li>
       <li><b>迅刃</b> · ${traits.blade.passive} 若所有落点都被占用，则正常移动。突袭不消耗能量。满级后全队每枚棋子的首次普攻必定暴击。</li>
       <li>${traits.blade.counter}</li>
@@ -677,104 +686,134 @@
   };
 
   const slotFrom = node => ({ zone: node.dataset.zone, index: Number(node.dataset.index) });
-  const dropSquare = (x, y) => document.elementFromPoint(x, y)?.closest('button.square.ally-cell');
-
-  function currentShopOffer(drag) {
-    return state === drag.match && state.shop === drag.shop && state.shop[drag.index] === drag.unit.id;
+  // 手指、鼠标和触控笔共用同一手势。落点始终按指尖计算，预览在手指上方。
+  function dragSourceValid(drag) {
+    if (drag.match !== state || !drag.source.isConnected || arranging || state.phase !== 'prepare') return false;
+    if (drag.from) return state[drag.from.zone][drag.from.index]?.id === drag.id;
+    return game.canRecruit(state) && state.shop === drag.shop && state.shop[drag.index] === drag.unit.id;
   }
 
-  function finishShopDrag() {
-    const drag = shopDrag;
+  function finishPieceDrag() {
+    const drag = pieceDrag;
     if (!drag) return;
-    shopDrag = null;
+    pieceDrag = null;
+    document.body.classList.remove('dragging-piece');
     if (drag.frame != null) cancelAnimationFrame(drag.frame);
     drag.preview?.remove();
-    drag.target?.classList.remove('shop-drop-target');
-    if (ui.shop.hasPointerCapture(drag.pointerId)) ui.shop.releasePointerCapture(drag.pointerId);
+    drag.target?.classList.remove('drag-over','drag-invalid');
+    drag.source.classList.remove('drag-origin');
+    if (drag.source.hasPointerCapture(drag.pointerId)) drag.source.releasePointerCapture(drag.pointerId);
     return drag;
   }
 
-  function paintShopDrag() {
-    const drag = shopDrag;
+  function dropSlot(drag, x, y) {
+    const node = document.elementFromPoint(x, y)?.closest('button[data-zone].ally-cell:not(:disabled)');
+    if (!node || (!drag.from && node.dataset.zone !== 'board')) return null;
+    return node;
+  }
+
+  function paintPieceDrag() {
+    const drag = pieceDrag;
     if (!drag?.preview) return;
     drag.frame = null;
-    const { x, y } = drag;
-    drag.preview.style.transform = `translate(${x}px, ${y}px) translate(-50%, -110%)`;
-    const previousScroll = window.scrollY;
-    const edge = 56;
-    const distance = y < edge ? y - edge : Math.max(0, y - (window.innerHeight - edge));
-    if (distance) window.scrollBy(0, Math.sign(distance) * Math.min(18, Math.ceil(Math.abs(distance) / 3)));
-    const square = dropSquare(x, y);
-    const target = square && currentShopOffer(drag) && !game.boardRecruitError(state, drag.index, Number(square.dataset.index))
-      ? square : null;
-    if (drag.target !== target) {
-      drag.target?.classList.remove('shop-drop-target');
-      target?.classList.add('shop-drop-target');
+    if (!dragSourceValid(drag)) return finishPieceDrag();
+    const { x, y, preview, from } = drag;
+    const target = dropSlot(drag, x, y);
+    if (target !== drag.target) {
+      drag.target?.classList.remove('drag-over','drag-invalid');
       drag.target = target;
+      let label = from ? '移动' : '拖到己方棋盘';
+      if (target) {
+        const to = slotFrom(target);
+        const error = from ? game.moveError(state, from, to) : game.boardRecruitError(state, drag.index, to.index);
+        const occupied = state[to.zone][to.index];
+        label = error ? '不可放置' : target === drag.source ? '原位' : occupied
+          ? (from ? '交换' : '替换 / 合成') : to.zone === 'bench' ? '备战' : from?.zone === 'board' ? '移动' : '上阵';
+        target.classList.add(error ? 'drag-invalid' : 'drag-over');
+      }
+      preview.dataset.hint = label;
     }
-    if (window.scrollY !== previousScroll) drag.frame = requestAnimationFrame(paintShopDrag);
+    const px = Math.min(innerWidth-43, Math.max(43,x));
+    preview.style.transform = `translate(${px}px, ${y}px) translate(-50%, ${y < 94 ? '23%' : '-123%'})`;
+    // 商店拖买对准棋盘后停止滚动，换位时仍能拖过棋盘边缘去备战席。
+    if (target && target !== drag.source && !from) return;
+    const edge = Math.min(62, innerHeight*.12);
+    const distance = y < edge ? y - edge : Math.max(0, y - (innerHeight - edge));
+    if (!distance) return;
+    const previous = window.scrollY;
+    window.scrollBy({ top: Math.sign(distance)*Math.min(19, Math.ceil(Math.abs(distance)/3)), behavior: 'instant' });
+    if (window.scrollY !== previous) drag.frame = requestAnimationFrame(paintPieceDrag);
   }
 
   document.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0 || shopDrag) return;
+    if (!event.isPrimary || event.button !== 0 || pieceDrag) return;
     swallowDragClick = false;
-    const card = event.target.closest('.shop-card[data-buy]');
-    if (!card || card.disabled || !game.canRecruit(state)) return;
-    const index = Number(card.dataset.buy);
-    shopDrag = {
-      pointerId: event.pointerId, pointerType: event.pointerType, index, unit: units[state.shop[index]],
-      match: state, shop: state.shop, startX: event.clientX, startY: event.clientY,
+    const source = event.target.closest('button[data-drag-piece]:not(:disabled)');
+    if (!source || state.phase !== 'prepare' || arranging) return;
+    const from = source.hasAttribute('data-zone') ? slotFrom(source) : null;
+    const piece = from && state[from.zone][from.index];
+    const index = Number(source.dataset.buy);
+    const unit = units[from ? piece?.type : state.shop[index]];
+    if (!unit || (!from && !game.canRecruit(state))) return;
+    pieceDrag = {
+      source, from, unit, id:piece?.id, index, shop:state.shop, match:state,
+      pointerId:event.pointerId, startX:event.clientX, startY:event.clientY,
     };
+    document.body.classList.add('dragging-piece');
+    source.setPointerCapture(event.pointerId);
   });
 
   document.addEventListener('pointermove', event => {
-    if (shopDrag?.pointerId !== event.pointerId) return;
-    const drag = shopDrag;
+    const drag = pieceDrag;
+    if (drag?.pointerId !== event.pointerId) return;
     drag.x = event.clientX;
     drag.y = event.clientY;
     if (!drag.preview) {
-      if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 6) return;
-      if (!currentShopOffer(drag) || !game.canRecruit(state)) return finishShopDrag();
+      if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 5) return;
       swallowDragClick = true;
-      ui.shop.setPointerCapture(drag.pointerId);
+      if (!dragSourceValid(drag)) return finishPieceDrag();
+      ui.toast.hidden = true;
+      drag.source.classList.add('drag-origin');
       drag.preview = document.createElement('div');
-      drag.preview.className = 'shop-drag-preview';
+      drag.preview.className = 'piece-drag-preview';
       drag.preview.setAttribute('aria-hidden', 'true');
       drag.preview.innerHTML = portrait(drag.unit);
       document.body.append(drag.preview);
     }
     event.preventDefault();
-    if (drag.frame == null) drag.frame = requestAnimationFrame(paintShopDrag);
+    // 立即更新落点，在 3D 场景帧率较低时也能跟手。仅边缘滚动需要持续调度。
+    if (drag.frame != null) cancelAnimationFrame(drag.frame);
+    paintPieceDrag();
   });
 
   document.addEventListener('pointerup', event => {
-    if (shopDrag?.pointerId !== event.pointerId) return;
-    const drag = finishShopDrag();
-    if (!drag.preview) return;
-    if (!currentShopOffer(drag)) return notice('商店商品已变化，请重新拖动。');
-    const target = dropSquare(event.clientX, event.clientY);
-    if (!target) return notice('请拖到己方棋盘的空格。');
-    const destination = slotFrom(target);
-    const result = game.buy(state, drag.index, destination.index);
+    if (pieceDrag?.pointerId !== event.pointerId) return;
+    const drag = finishPieceDrag();
+    if (!drag.preview || !dragSourceValid(drag)) return;
+    const target = dropSlot(drag, event.clientX, event.clientY);
+    if (!target || target === drag.source) return;
+    const to = slotFrom(target);
+    const result = drag.from ? game.move(state, drag.from, to) : game.buy(state, drag.index, to.index);
     if (result.ok) {
-      selection = destination;
+      selection = to;
       inspected = null;
     }
     runAction(result);
   });
 
   document.addEventListener('pointercancel', event => {
-    if (shopDrag?.pointerId === event.pointerId) finishShopDrag();
+    if (pieceDrag?.pointerId === event.pointerId) finishPieceDrag();
   });
-  ui.shop.addEventListener('lostpointercapture', event => {
-    if (event.target === ui.shop && shopDrag?.pointerId === event.pointerId) finishShopDrag();
+  document.addEventListener('lostpointercapture', event => {
+    if (pieceDrag?.pointerId === event.pointerId && (event.target === pieceDrag.source || !pieceDrag.source.isConnected)) finishPieceDrag();
   });
-  ui.shop.addEventListener('contextmenu', event => {
-    if (shopDrag?.pointerType === 'touch') event.preventDefault();
+  document.addEventListener('contextmenu', event => {
+    if (event.target.closest('[data-drag-piece]')) event.preventDefault();
   });
-  window.addEventListener('blur', finishShopDrag);
+  window.addEventListener('blur', finishPieceDrag);
 
   document.addEventListener('click', event => {
+    if (arranging) return;
     if (swallowDragClick && (event.detail || event.pointerType)) {
       swallowDragClick = false;
       event.preventDefault();
@@ -804,47 +843,9 @@
     if (meterScope) selectMeterScope(meterScope);
   });
 
-  document.addEventListener('dragstart', event => {
-    const node = event.target.closest('[draggable="true"]');
-    if (!node) return;
-    const from = slotFrom(node);
-    const piece = state[from.zone][from.index];
-    if (!piece || state.phase !== 'prepare') return;
-    dragged = { ...from, id: piece.id };
-    event.dataTransfer.setData('text/plain', piece.id);
-    event.dataTransfer.effectAllowed = 'move';
-  });
 
-  document.addEventListener('dragover', event => {
-    const node = event.target.closest('button[data-zone].ally-cell');
-    if (!dragged || !node || node.disabled || (state.rostersLocked && node.dataset.zone === 'bench')) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-  });
-
-  document.addEventListener('drop', event => {
-    const node = event.target.closest('button[data-zone].ally-cell');
-    if (!dragged || !node || node.disabled) return;
-    event.preventDefault();
-    const destination = slotFrom(node);
-    const from = dragged;
-    dragged = null;
-    if (state[from.zone][from.index]?.id !== from.id) return notice('棋子位置已有变化，请重新拖动。');
-    const result = game.move(state, from, destination);
-    if (result.ok) {
-      selection = destination;
-      inspected = null;
-    }
-    runAction(result);
-  });
-
-  document.addEventListener('dragend', () => {
-    dragged = null;
-    if (!moving) return;
-    moving = false;
-    renderSlots();
-  });
   document.addEventListener('keydown', event => {
+    if (arranging) return;
     if (ui.gallery.open) {
       const arrows = ui.gallery.querySelectorAll('[data-figure]');
       if (event.key === 'ArrowLeft') arrows[0]?.click();
@@ -853,7 +854,7 @@
     }
     if (ui.modal.open || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.key === 'Escape') {
-      finishShopDrag();
+      finishPieceDrag();
       if (!moving) {
         selection = null;
         inspected = null;
