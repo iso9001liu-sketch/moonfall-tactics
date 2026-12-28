@@ -14,7 +14,7 @@ globalThis.MistData = (() => {
     goblin: { name: '地精', kind: '种族', icon: '⚙', color: '#d9ed72', banner: '#797d24', tiers: [[2, 25]], describe: value => `应急发条 · 每枚友军首次受伤降至半血或以下且存活时，立刻获得 ${value} 点能量，并重置普攻与施法的等待时间` },
     guard: { name: '壁卫', kind: '职业', icon: '⬟', color: '#dfba79', tiers: [[2, 3], [4, 5], [6, 8]], describe: value => `护甲 +${value}` },
     // 每档依次为所需种数、普攻暴击率（%）、暴击总伤害（%）。
-    blade: { name: '迅刃', kind: '职业', icon: '⚔', color: '#eca7a0', tiers: [[2, 15, 180], [3, 20, 220], [5, 25, 300]],
+    blade: { name: '迅刃', kind: '职业', icon: '⚔', color: '#eca7a0', tiers: [[2, 15, 180], [3, 20, 220], [5, 40, 300]],
       counter: `抗暴 · 有效护甲达到 ${critGuard.armor} 点时，抵消暴击额外伤害的 ${critGuard.reduction}%。破甲可解除抗暴。`,
       describe(value) {
         const tier = this.tiers.find(t => t[1] === value);

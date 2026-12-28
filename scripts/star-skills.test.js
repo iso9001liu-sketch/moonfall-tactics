@@ -53,6 +53,8 @@ for (const u of Object.values(units)) {
 }
 
 const blades = Object.values(units).filter(u => u.role === 'blade').map(u => u.id);
+assert.deepEqual(traits.blade.tiers, [[2, 15, 180], [3, 20, 220], [5, 40, 300]]);
+assert.match(traits.blade.describe(40), /首次普攻必定暴击.*40%.*300%/);
 for (const count of [1, 2, 3, 4, 5]) {
   const team = side(['ranger', ...blades.slice(0, count)], 0, 1);
   const other = side(['sentinel', 'golem', 'lancer'], 1);
@@ -65,7 +67,6 @@ for (const count of [1, 2, 3, 4, 5]) {
     assert.equal(p.firstAttackCrit, p.team === 'player' && count === 5);
   }
   if (count !== 5) continue;
-  assert.equal(tier[2], 300);
   const hits = fight.frames.flatMap(f => f.events).filter(e => e.kind === 'hit' && !e.magical && typeof e.actor === 'number');
   for (let id = 1; id <= 6; id++) assert.equal(hits.find(e => e.actor === id)?.critical, true);
   assert.ok(hits.some(e => !e.critical), '首击后回到概率暴击');
