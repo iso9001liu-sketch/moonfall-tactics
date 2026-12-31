@@ -16,6 +16,7 @@ function side(types, id, star = 3) {
 const custom = {
   lancer: [22, 32, 45], sentinel: [24, 36, 50], tideguard: [23, 30, 38],
   seer: [40, 55, 70], dancer: [2, 3, 4], smith: [55, 70, 90],
+  briar: [1.2, 1.8, 2.4], reef: [25, 35, 45],
 };
 for (const u of Object.values(units)) {
   const [one, two, three] = u.skillPowers.slice(1);
@@ -29,12 +30,14 @@ for (const u of Object.values(units)) {
     const expected = custom[key]?.[star - 1] ?? u.power * [0, 1, 1.68, 2.75][star];
     const label = u.name + ' ' + star;
     assert.equal(actor.power, expected, label);
-    assert.ok(describeSkill(u, star).includes(String(Math.round(expected))), label);
+    assert.ok(describeSkill(u, star).includes(String(custom[key] ? expected : Math.round(expected))), label);
     if (!custom[key]) continue;
 
     const first = frames.find(f => f.events.some(e => e.actor === 1 && e.kind === 'skill'));
     assert.ok(first, label);
     const caster = first.units.find(p => p.id === 1);
+    if (key === 'briar') assert.equal(first.units.find(p => p.team === 'enemy').disarmedUntil, first.time + expected);
+    if (key === 'reef') assert.ok(first.events.some(e => e.actor === 1 && e.kind === 'hit' && e.magical));
     if (key === 'lancer' || key === 'sentinel') assert.equal(caster.armorBuff.amount, expected, label);
     if (key === 'dancer') assert.equal(caster.dodge.charges, expected, label);
     if (key === 'tideguard' || key === 'seer') {
@@ -53,7 +56,7 @@ for (const u of Object.values(units)) {
 }
 
 const blades = Object.values(units).filter(u => u.role === 'blade').map(u => u.id);
-assert.deepEqual(traits.blade.tiers, [[2, 15, 180], [3, 20, 220], [5, 40, 300]]);
+assert.deepEqual(traits.blade.tiers, [[2, 15, 180], [3, 20, 220], [5, 40, 300], [8, 50, 320], [10, 70, 400]]);
 assert.match(traits.blade.describe(40), /首次普攻必定暴击.*40%.*300%/);
 for (const count of [1, 2, 3, 4, 5]) {
   const team = side(['ranger', ...blades.slice(0, count)], 0, 1);
@@ -74,11 +77,11 @@ for (const count of [1, 2, 3, 4, 5]) {
 }
 // 非迅刃同样获得五迅刃首击。对比普通护甲和达到门槛的抗暴护甲。
 for (const [type, guarded, factor] of [['ranger', false, 3], ['tidebow', true, 1.3]]) {
-  const fight = simulate(side(['ranger', ...blades], 0, 1), side([type], 1));
+  const fight = simulate(side(['ranger', ...blades.slice(0, 5)], 0, 1), side([type], 1));
   const attacker = fight.frames[0].units.find(p => p.id === 1);
   const hit = fight.frames.flatMap(f => f.events).find(e => e.actor === 1 && e.kind === 'hit');
   assert.equal(hit.critical, true);
   assert.equal(hit.guarded, guarded);
   assert.equal(hit.amount, Math.round(attacker.attack * factor * 100 / (100 + units[type].armor)));
 }
-console.log('通过 ·', Object.keys(units).length, '种棋子 × 3 星级、6 种特殊成长技能实战、迅刃各档、全队首击与护甲抗暴');
+console.log('通过 ·', Object.keys(units).length, '种棋子 × 3 星级、8 种特殊成长技能实战、迅刃各档、全队首击与护甲抗暴');

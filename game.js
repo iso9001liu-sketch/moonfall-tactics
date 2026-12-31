@@ -92,12 +92,13 @@
   }
 
   function traitEffect(trait, level, value) {
-    const scope = isMaxTrait(trait, level) ? '满级 · 全队' : `仅${trait.name}成员`;
+    const scope = isMaxTrait(trait, level) ? '满级 · 全队'
+      : trait.tiers[level - 1][0] >= trait.teamFrom ? '全队' : `仅${trait.name}成员`;
     return `${scope} · ${trait.describe(value)}`;
   }
 
   function traitHint(trait, value) {
-    return value.level ? traitEffect(trait, value.level, value.value) : `上阵 ${trait.tiers[0][0]} 种${trait.name}棋子即可激活`;
+    return value.level ? traitEffect(trait, value.level, value.value) : `凑齐 ${trait.tiers[0][0]} 点${trait.name}即可激活`;
   }
 
   function renderTraits() {
@@ -110,7 +111,7 @@
         const progress = isMaxTrait(trait, value.level) ? '<span class="reached">全队</span>'
           : trait.tiers.map(([required]) => `<span class="${value.count >= required ? 'reached' : ''}">${required}</span>`).join('<i></i>');
         return `<button type="button" class="trait ${value.level ? 'active' : ''}" data-trait="${id}" title="${title}" style="--trait:${trait.color}">
-          <span class="trait-icon" aria-hidden="true">${trait.icon}</span><span class="trait-desc"><strong>${trait.name}</strong>
+          <span class="trait-icon" aria-hidden="true">${trait.icon}</span><span class="trait-desc"><strong>${trait.name}${value.teamwide && !isMaxTrait(trait,value.level) ? ' · 全队' : ''}</strong>
           <small>${progress}</small></span>
           <b>${value.count}</b></button>`;
       }).join('');
@@ -277,8 +278,8 @@
   function meterHeading(team, label, pieces) {
     const badges = lineupTraits(pieces).filter(([, value]) => value.level > 0).map(([id, value]) => {
       const trait = traits[id];
-      const hint = `${trait.kind} · ${trait.name} ${value.count} 种 · ${traitHint(trait, value)}`;
-      const scope = isMaxTrait(trait, value.level) ? '全队' : '';
+      const hint = `${trait.kind} · ${trait.name} ${value.count} 点 · ${traitHint(trait, value)}`;
+      const scope = value.teamwide ? '全队' : '';
       return `<button type="button" class="meter-trait active" data-trait="${id}"
         style="--trait:${trait.color}" title="${hint}" aria-label="${hint}">${trait.name}<b>${value.count}</b>${scope}</button>`;
     }).join('');
@@ -526,12 +527,12 @@
     showDialog('玩法', `<div class="guide"><p>你和 7 名电脑玩家各有 ${state.startingHealth} 点初始生命。每轮先锁定参战棋子，然后公开双方阵容。最后存活的一方夺冠。</p>
       <ul><li><b>招募</b> · 每人开局随机获发两枚不同的 1 费棋子。商店从 3 级只出 1 费开始，4、5、6 级分别解锁 2、3、4 费。当前等级决定新商品的概率。凑齐 3 枚同星同名棋子会自动升星，最高 3 星。</li>
       <li><b>布阵</b> · 双方只看公开阵容，锁定时会自动推演多轮。点一次「一键整理」即可采用推荐站位。预计胜率考虑了电脑可能采用的阵型和暴击波动，单局仍可能出现意外。手动换位后估计会隐藏，再点可恢复推荐站位。</li>
-      <li><b>羁绊</b> · 种族和职业羁绊按上阵的不同棋子计数，同名棋子只算一次。每个羁绊只取已达成的最高档。满级前仅对应成员受益，满级后对全队生效。</li>
-      <li><b>迅刃</b> · ${traits.blade.passive} 若所有落点都被占用，则正常移动。突袭不消耗能量。满级后全队每枚棋子的首次普攻必定暴击。</li>
+      <li><b>羁绊</b> · 每种上阵棋子通常贡献 1 点，同名只算一次。每个羁绊只取已达成的最高档。满级覆盖全队，迅刃从 5 点起就覆盖全队。</li>
+      <li><b>迅刃</b> · ${traits.blade.passive} 若所有落点都被占用，则正常移动。突袭不消耗能量。5 点起全队首次普攻必暴。${traits.blade.progression}</li>
       <li>${traits.blade.counter}</li>
       <li><b>升级</b> · 首轮最多上阵 3 枚。每轮获得 2 经验，第 2 回合起可花 4 金币买 4 经验。${rules.maxLevel} 级时最多上阵 ${rules.maxLevel} 枚棋子。</li>
       <li><b>理财</b> · 每轮基础收入 ${rules.baseIncome} 金币，获胜多 ${rules.winIncome} 金币。每攒 ${rules.interestStep} 金币多 1 利息，最多 ${rules.maxInterest} 利息。连胜和连败奖励为 ${streakTiers}。每轮取最高档，胜负反转时重新累计。锁定可把当前商品留到下一轮。选中己方棋子即可看到出售价格。</li>
-      <li><b>统计</b> · 双方各自按伤害降序排列。伤害包含护盾吸收量，治疗按实际回复量计算。队名旁只列出开战时已激活的羁绊，数字表示参与该羁绊的棋子种数。点按可查看效果。切到整局后，伤害和治疗累计，羁绊仍取最近一轮。</li>
+      <li><b>统计</b> · 双方各自按伤害降序排列。伤害包含护盾吸收量，治疗按实际回复量计算。队名旁只列出开战时已激活的羁绊，数字表示羁绊点数。点按可查看效果。切到整局后，伤害和治疗累计，羁绊仍取最近一轮。</li>
       <li><b>战斗</b> · 棋子自行移动、攻击并积攒能量施法。超时时比较双方存活棋子的总生命与护盾。战败扣除玩家生命，降到 0 即出局。</li></ul></div>`);
   }
 
@@ -590,7 +591,7 @@
     byId('codex-count').textContent = `共 ${matches.length} 枚棋子${matches.length ? ' · 技能数值按 1 星 → 2 星 → 3 星排列 · 点人物查看演示' : ''}`;
     byId('codex-effects').innerHTML = [faction, role].filter(Boolean).map(id => {
       const trait = traits[id];
-      return `<details><summary style="--trait:${trait.color}">${trait.name}效果 · ${trait.tiers.at(-1)[0]} 种时全队生效</summary><ul>${traitTierItems(trait)}</ul></details>`;
+      return `<details><summary style="--trait:${trait.color}">${trait.name}效果 · ${trait.teamFrom ?? trait.tiers.at(-1)[0]} 点起全队生效${id === 'blade' ? ' · 10 点满级' : ''}</summary><ul>${traitTierItems(trait)}</ul></details>`;
     }).join('');
     const roster = [1, 2, 3, 4].map(cost => {
       const list = matches.filter(unit => unit.cost === cost);
@@ -613,14 +614,25 @@
 
   function traitTierItems(trait) {
     const passive = trait.passive ? `<li>${trait.passive}</li>` : '';
-    const tiers = trait.tiers.map(([required, value], index) => `<li><b>${required} 种</b> · ${traitEffect(trait, index + 1, value)}</li>`).join('');
-    return passive + tiers + (trait.counter ? `<li>${trait.counter}</li>` : '');
+    const tiers = trait.tiers.map(([required, value], index) => `<li><b>${required} 点</b> · ${traitEffect(trait, index + 1, value)}</li>`).join('');
+    return passive + (trait.progression ? `<li>${trait.progression}</li>` : '') + tiers + (trait.counter ? `<li>${trait.counter}</li>` : '');
   }
 
   function showTrait(id) {
     const trait = traits[id];
     const members = Object.values(units).filter(unit => unit.faction === id || unit.role === id).sort((a, b) => a.cost - b.cost);
+    let progress = '';
+    if (id === 'blade') {
+      const team = game.allies(state);
+      const count = game.synergy(team).blade.count;
+      const missing = members.filter(u => !team.some(p => p.type === u.id));
+      const upgrades = trait.masters.filter(type => !team.some(p => p.type === type && p.star >= 2));
+      progress = `<p><b>我方迅刃 ${count} / 10</b>${count === 10 ? ' · 破锋已激活' : ''}
+        ${missing.length ? '<br>待上阵 · ' + missing.map(u => u.name).join('、') : ''}
+        ${upgrades.length ? '<br>需二星上阵 · ' + upgrades.map(type => units[type].name).join('、') : ''}</p>`;
+    }
     showDialog(trait.name, `<div class="guide"><p>${trait.kind}羁绊 · 共 ${members.length} 种棋子 · 同名棋子只算一次</p>
+      ${progress}
       <ul>${traitTierItems(trait)}</ul><p>${members.map(unit => `${unit.name}（${unit.cost} 费）`).join('、')}</p>
       <button type="button" class="quiet" data-action="codex">查看完整图鉴</button></div>`);
   }
@@ -632,7 +644,7 @@
     if (id && game.canRecruit(state)) return showDialog(title, `<div class="guide">${stats}<p>锁定出战棋子后公开阵容。</p></div>`);
     const lineup = game.publicRoster(player);
     const active = lineupTraits(lineup).filter(([, value]) => value.level).map(([key, value]) =>
-      `${traits[key].name} ${value.count}${isMaxTrait(traits[key], value.level) ? '（全队）' : ''}`);
+      `${traits[key].name} ${value.count}${value.teamwide ? '（全队）' : ''}`);
     showDialog(title, `<div class="guide">${stats}
       <p>羁绊 · ${active.join(' / ') || '暂无激活'}</p><div class="scout-lineup">${lineup.map(piece => `<div>${token(piece, { enemy: Boolean(id) })}<small>${units[piece.type].name}</small></div>`).join('') || '没有上阵棋子'}</div></div>`);
   }

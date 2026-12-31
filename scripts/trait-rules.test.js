@@ -38,33 +38,38 @@ for (const [id, trait] of Object.entries(traits)) {
   const members = Object.values(units).filter(u => belongs(u, id)).map(u => u.id);
   const guest = Object.values(units).find(u => !belongs(u, id)).id;
   const max = trait.tiers.at(-1)[0];
-  assert.ok(members.length >= max, `${trait.name} 无法达到满档`);
+  assert.ok(members.length + (trait.masters?.length ?? 0) >= max, `${trait.name} 无法达到满档`);
   for (let count = 0; count <= max; count++) {
     // 额外上阵一枚同名棋子，不能提前升档，但也应获得相同加成。
-    const types = [guest, ...members.slice(0, count)];
-    if (count) types.push(members[0]);
+    const types = members.slice(0, count);
+    if (types.length < rules.maxLevel) types.unshift(guest);
+    if (count && types.length < rules.maxLevel) types.push(members[0]);
+    const upgraded = trait.masters?.slice(0, Math.max(0, count - members.length)) ?? [];
+    const starFor = type => upgraded.includes(type) ? 2 : 1;
     const reached = trait.tiers.filter(([threshold]) => count >= threshold);
     const value = reached.at(-1)?.[1] ?? 0;
     const name = `${trait.name} × ${count}`;
-    const actual = synergy(types.map((type, i) => ({ type, star: 1 + i % 3 })))[id];
+    const actual = synergy(types.map(type => ({ type, star: starFor(type) })))[id];
     assert.equal(actual.count, count, name);
     assert.equal(actual.level, reached.length, name);
     assert.equal(actual.value, value, name);
-    assert.equal(actual.teamwide, count === max, name);
+    const teamwide = count >= (trait.teamFrom ?? max);
+    assert.equal(actual.teamwide, teamwide, name);
 
     for (const team of ['player', 'enemy']) {
       const a = side(team === 'player' ? types : [members[0]], 0);
       const b = side(team === 'enemy' ? types : [members[0]], 1);
+      for (const p of (team === 'enemy' ? b : a).board.filter(Boolean)) p.star = starFor(p.type);
       const start = simulate(a, b).frames[0].units;
       battles++;
       for (const piece of start) {
         const unit = units[piece.type];
-        const eligible = piece.team === team && (count === max || belongs(unit, id));
+        const eligible = piece.team === team && (teamwide || belongs(unit, id));
         const [result, expected] = effects[id](piece, unit, eligible ? value : 0);
         assert.equal(result, expected, `${name} · ${piece.team} · ${unit.name}`);
         if (id === 'healer') assert.equal(piece.firstCastHeal, piece.team === team && count === max);
         if (id === 'hex') assert.equal(piece.curse, piece.team === team && count === max);
-        assert.equal(piece.power, unit.power, `${name} 不应修改技能基础值`);
+        assert.equal(piece.power, unit.skillPowers[piece.star], `${name} 不应修改技能基础值`);
       }
     }
   }

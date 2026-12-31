@@ -204,17 +204,24 @@ globalThis.MistGame = (() => {
     return success(`已出售${unit.name}，获得 ${value} 金币。`);
   }
 
+  function bladePoints(count, pieces) {
+    if (!count) return 0;
+    return count + traits.blade.masters.filter(type =>
+      pieces.some(piece => piece.type === type && piece.star >= 2)).length;
+  }
+
   function synergy(pieces) {
     const result = Object.fromEntries(Object.keys(traits).map(key => [key, { count: 0, level: 0, value: 0 }]));
     for (const type of new Set(pieces.map(piece => piece.type))) {
       result[units[type].faction].count++;
       result[units[type].role].count++;
     }
+    result.blade.count = bladePoints(result.blade.count, pieces);
     for (const [id, entry] of Object.entries(result)) {
       const reached = traits[id].tiers.filter(([required]) => entry.count >= required);
       entry.level = reached.length;
       entry.value = reached.at(-1)?.[1] ?? 0;
-      entry.teamwide = entry.level === traits[id].tiers.length;
+      entry.teamwide = entry.count >= (traits[id].teamFrom ?? traits[id].tiers.at(-1)[0]);
     }
     return result;
   }
@@ -224,11 +231,11 @@ globalThis.MistGame = (() => {
     function traitScore(trait, count) {
       const tier = trait.tiers.findLast(([required]) => count >= required);
       if (!tier) return 0;
-      const coverage = tier === trait.tiers.at(-1) ? 0.65 * (size - count) : 0;
+      const coverage = count >= (trait.teamFrom ?? trait.tiers.at(-1)[0]) ? 0.65 * Math.max(0, size - count) : 0;
       return 1.5 * count * Math.sqrt(tier[1] / trait.tiers[0][1]) + coverage;
     }
     return Object.fromEntries(Object.entries(traits).map(([id, trait]) => [
-      id, Array.from({ length: size + 1 }, (_, count) => traitScore(trait, count)),
+      id, Array.from({ length: (id === 'blade' ? 10 : size) + 1 }, (_, count) => traitScore(trait, count)),
     ]));
   });
 
@@ -252,7 +259,8 @@ globalThis.MistGame = (() => {
     function search(start, power, frontline) {
       const remaining = size - selected.length;
       if (!remaining) {
-        const score = power + 2 * Math.min(frontline, Math.ceil(size / 3));
+        const bonus = scores.blade[bladePoints(counts.blade, selected)] - scores.blade[counts.blade];
+        const score = power + bonus + 2 * Math.min(frontline, Math.ceil(size / 3));
         if (score > best.score) best = { pieces: [...selected], score };
         return;
       }
@@ -441,6 +449,7 @@ globalThis.MistGame = (() => {
       critChance,
       critMultiplier: critChance ? traits.blade.tiers[bonuses.blade.level - 1][2] / 100 : 1,
       firstAttackCrit: bonuses.blade.teamwide,
+      critReduction: bonuses.blade.level === traits.blade.tiers.length ? traits.blade.finalGuard : critGuard.reduction,
       curse: bonuses.hex.teamwide,
       slowPower: (bonus('hex') || (unit.role === 'hex' ? combat.slowPercent : 0)) / 100,
       slow: 0, slowUntil: 0, cooldown: 0, stride: 0,
@@ -484,7 +493,7 @@ globalThis.MistGame = (() => {
     const curse = target.cursed && target.slowUntil > time ? 0.5 : 1;
     const armor = Math.max(0, target.armor + buff - shred) * curse * (magical ? 0.35 : 1);
     const guarded = critical && armor >= critGuard.armor;
-    if (critical) amount *= 1 + (actor.critMultiplier - 1) * (guarded ? 1 - critGuard.reduction / 100 : 1);
+    if (critical) amount *= 1 + (actor.critMultiplier - 1) * (guarded ? 1 - actor.critReduction / 100 : 1);
     const exposed = target.exposedUntil > time ? 1.2 : 1;
     const value = Math.max(1, Math.round(amount * exposed * 100 / (100 + armor)));
     const healthBefore = target.hp;
@@ -640,6 +649,22 @@ globalThis.MistGame = (() => {
     let slowTarget = target;
 
     switch (unit.effect) {
+      case 'disarm':
+        target.disarmedUntil = Math.max(target.disarmedUntil ?? 0, time + actor.power);
+        note(target, '缴械');
+        break;
+      case 'reap': {
+        const prey = foes().sort((a,b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+        show(prey);
+        slowTarget = prey;
+        const missing = prey.maxHp - prey.hp;
+        if (missing) hit(actor, prey, missing * actor.power / 100, events, time);
+        if (prey.hp <= 0) {
+          grantMana(actor, actor, 60, events);
+          actor.cooldown = 0;
+        }
+        break;
+      }
       case 'jam': {
         const enemy = foes().filter(piece => !piece.bomb).sort((a,b) => b.mana - a.mana)[0];
         show(enemy || target);
@@ -782,7 +807,7 @@ globalThis.MistGame = (() => {
       case 'save': {
         const friend = friends()[0];
         show(friend);
-        friend.slowUntil = friend.rootedUntil = friend.frozenUntil = friend.silencedUntil = 0;
+        friend.slowUntil = friend.rootedUntil = friend.frozenUntil = friend.silencedUntil = friend.disarmedUntil = 0;
         heal(actor, friend, actor.power, events, time);
         friend.saveUntil = time + 2.5;
         note(friend, '净化 · 保命');
@@ -1001,9 +1026,11 @@ globalThis.MistGame = (() => {
           continue;
         }
         if (actor.cooldown > 0) continue;
+        const canCast = actor.mana >= 100 && !(actor.silencedUntil > elapsed);
+        if (!canCast && actor.disarmedUntil > elapsed) continue;
         // 先记下本次行动的间隔，反震或哑火触发应急发条时可以立即重置。
         actor.cooldown += actor.interval;
-        if (actor.mana >= 100 && !(actor.silencedUntil > elapsed)) {
+        if (canCast) {
           if (actor.bomb) detonate(actor, fighters, events, elapsed, true);
           else cast(actor, target, fighters, events, elapsed, zones, drones, record);
         } else {

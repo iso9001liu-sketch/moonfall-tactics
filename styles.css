@@ -59,6 +59,8 @@ h1, h2, h3, p { margin: 0; }
 .trait-desc strong { font-size: 13px; }
 .trait-desc small { display: flex; align-items: center; gap: 4px; font-size: 10px; color: var(--dim); }
 .trait-desc small i { display: inline-block; width: 9px; height: 1px; background: #465058; }
+.trait[data-trait="blade"] small { gap: 2px; }
+.trait[data-trait="blade"] small i { width: 5px; }
 .trait-desc small .reached, .trait.active b { color: var(--trait); }
 .trait b { justify-self: end; font-size: 14px; color: var(--muted); }
 .empty-copy { color: var(--muted); font-size: 13px; padding: 6px 2px; line-height: 1.6; }

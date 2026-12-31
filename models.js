@@ -113,7 +113,7 @@ globalThis.Mist3D = (() => {
     return tile;
   }
   const tile=fabric();
-  const tall = new Set(['warden','sentinel','dancer','frost','void','grove','thorn','cinder','oracle','tidesage','lancer','tidebow','stonehex','seer','tinker','saboteur']);
+  const tall = new Set(['warden','sentinel','dancer','frost','void','grove','thorn','cinder','oracle','tidesage','lancer','tidebow','stonehex','seer','tinker','saboteur','briar','reef']);
   function renderer(canvas) {
     const distant=canvas.id==='battle-models';
     const gl = canvas.getContext('webgl',{alpha:true, antialias:true, premultipliedAlpha:true});

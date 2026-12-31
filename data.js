@@ -14,12 +14,16 @@ globalThis.MistData = (() => {
     goblin: { name: '地精', kind: '种族', icon: '⚙', color: '#d9ed72', banner: '#797d24', tiers: [[2, 25]], describe: value => `应急发条 · 每枚友军首次受伤降至半血或以下且存活时，立刻获得 ${value} 点能量，并重置普攻与施法的等待时间` },
     guard: { name: '壁卫', kind: '职业', icon: '⬟', color: '#dfba79', tiers: [[2, 3], [4, 5], [6, 8]], describe: value => `护甲 +${value}` },
     // 每档依次为所需种数、普攻暴击率（%）、暴击总伤害（%）。
-    blade: { name: '迅刃', kind: '职业', icon: '⚔', color: '#eca7a0', tiers: [[2, 15, 180], [3, 20, 220], [5, 40, 300]],
-      counter: `抗暴 · 有效护甲达到 ${critGuard.armor} 点时，抵消暴击额外伤害的 ${critGuard.reduction}%。破甲可解除抗暴。`,
+    blade: { name: '迅刃', kind: '职业', icon: '⚔', color: '#eca7a0',
+      tiers: [[2, 15, 180], [3, 20, 220], [5, 40, 300], [8, 50, 320], [10, 70, 400]],
+      teamFrom: 5, masters: ['briar', 'reef'], finalGuard: 70,
+      progression: '棘冠猎刃和潮影镰客升到二星后各算 2 点迅刃，三星不再加点。同名只取最高星。上阵全部 8 种迅刃且这两枚均达到二星，即可凑齐 10 点。',
+      counter: `抗暴 · 有效护甲达到 ${critGuard.armor} 点时，通常抵消暴击额外伤害的 ${critGuard.reduction}%。破甲可解除抗暴。`,
       describe(value) {
         const tier = this.tiers.find(t => t[1] === value);
-        const opener = tier === this.tiers.at(-1) ? '每枚棋子首次普攻必定暴击，之后' : '';
-        return `${opener}普攻有 ${value}% 概率暴击，暴击伤害为 ${tier[2]}%`;
+        const opener = tier[0] >= this.teamFrom ? '每枚棋子首次普攻必定暴击，之后' : '';
+        const pierce = tier === this.tiers.at(-1) ? `。破锋 · 敌方抗暴只能抵消 ${this.finalGuard}% 的额外暴击伤害` : '';
+        return `${opener}普攻有 ${value}% 概率暴击，暴击伤害为 ${tier[2]}%${pierce}`;
       },
       passive: '开场突袭 · 迅刃开局若打不到敌人，会跳到能立即攻击的最靠后敌方空格。单枚也能触发。' },
     hunter: { name: '游猎', kind: '职业', icon: '➶', color: '#a6cf96', tiers: [[2, 6], [4, 14]], describe: value => `普攻与施法间隔缩短 ${value}%` },
@@ -55,9 +59,13 @@ globalThis.MistData = (() => {
     ['tidesage', '渊潮咏者', 4, 'tide', 'mage', 565, 80, 9, 4, 0.95, '深潮贯阵', 'column', 190],
     ['saboteur', '发条窃贼', 4, 'goblin', 'blade', 630, 80, 10, 1, 0.82, '哑火机关', 'jam', 185],
     ['tinker', '地精医师', 4, 'goblin', 'healer', 580, 68, 9, 3, 0.95, '急救机蜂', 'drone', 148],
+    ['briar', '棘冠猎刃', 3, 'wild', 'blade', 535, 71, 9, 1, 0.86, '荆棘锁腕', 'disarm', [1.2, 1.8, 2.4]],
+    ['reef', '潮影镰客', 4, 'tide', 'blade', 585, 82, 10, 1, 0.84, '溺月追猎', 'reap', [25, 35, 45]],
   ];
 
   const skills = {
+    disarm: power => `缴械当前目标 ${power} 秒，期间无法普攻，仍可移动和施法。`,
+    reap: power => `向全场生命比例最低的敌人掷出飞镰，造成其已损生命值 ${power}% 的技能伤害。击杀后立即获得 60 能量并重置行动等待时间。`,
     rally: power => `为自身和相邻生命比例最低的至多 2 名友军各提供 ${power} 点护盾。`,
     mark: power => `标记目标 5 秒。被我方命中 3 次普攻后，标记引爆，造成 ${power} 点额外伤害。`,
     freeze: power => `对目标及相邻敌人各造成 ${power} 点伤害，并冻结 0.8 秒。`,
@@ -76,7 +84,7 @@ globalThis.MistData = (() => {
     zone: power => `在目标与相邻格布下藤种，接下来每隔 0.8 秒对仍站在其中的敌人造成 ${power} 点伤害，共 3 次。`,
     pull: power => `将目标向自身拉近一格并扣除 ${power} 点能量。落点须为空格。使目标的普攻与施法间隔延长 ${combat.slowPercent}%，持续 ${combat.slowSeconds} 秒，满级咒使取更高值。`,
     counter: power => `进入反震姿态 2.4 秒。受到相邻敌人的普攻时回击，造成 ${power} 点伤害。`,
-    save: power => `净化生命比例最低友军的禁足、冻结、沉默与减速，恢复 ${power} 点生命。其在 2.5 秒内首次承受致命伤害时保留 1 点生命。`,
+    save: power => `净化生命比例最低友军的禁足、冻结、沉默、缴械与减速，恢复 ${power} 点生命。其在 2.5 秒内首次承受致命伤害时保留 1 点生命。`,
     silence: power => `造成 ${power} 点伤害并封印目标技能 1.6 秒，目标可以普攻。使目标的普攻与施法间隔延长 ${combat.slowPercent}%，持续 ${combat.slowSeconds} 秒，满级咒使取更高值。`,
     shatter: power => `造成 ${power} 点伤害，并使目标护甲降低 18 点，持续 4 秒。`,
     charge: power => `为两格内能量最高的至多 2 名其他友军各补充 ${power} 点能量。`,
@@ -87,10 +95,11 @@ globalThis.MistData = (() => {
   };
 
   function describeSkill(unit, star) {
-    const format = n => Math.round(n) + (unit.effect === 'combo' ? '%' : '');
+    const format = n => unit.effect === 'disarm' ? String(n) : Math.round(n) + (unit.effect === 'combo' ? '%' : '');
     const value = star ? format(unit.skillPowers[star]) : unit.skillPowers.slice(1).map(format).join('→');
     const passive = traits[unit.role].passive;
-    return skills[unit.effect](value) + (passive ? ' ' + passive : '');
+    const extra = traits.blade.masters.includes(unit.id) ? ' 二星起算 2 点迅刃，同名不叠加。' : '';
+    return skills[unit.effect](value) + (passive ? ' ' + passive : '') + extra;
   }
 
   const units = Object.fromEntries(roster.map(entry => {

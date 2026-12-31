@@ -259,6 +259,27 @@ globalThis.MistSpells = (() => {
       spark(at,r*.27);
     }
     switch(effect) {
+      case 'disarm':
+        for(const s of [-1,1]){
+          const wrist=offset(b,s*26,9);
+          const stem=Array.from({length:28},(_,i)=>polar(wrist,28-15*t,i*.39*s+3*t,.58));
+          ribbon(stem,5,'#285a31');ribbon(stem,2,leaf);
+          for(let i=2;i<26;i+=4){
+            path([stem[i-1],offset(stem[i],s*7,-11*wave),stem[i+1]],gold,0,1,true);
+          }
+          spark(wrist,9*wave);
+        }
+        break;
+      case 'reap': {
+        const at=demo?polar(a,58,p*tau,.7):offset(lerp(a,target,clamp(p*2)),0,-34*sin(PI*clamp(p*2)));
+        arc(at,28,p*tau*2);
+        arc(at,28,PI+p*tau*2);
+        if(p>.48){
+          ring(target,62*(1-p),.6,color,4);
+          spray(target,13,47,28,blue);
+        }
+        break;
+      }
       case 'spring':
         gear(offset(target,0,-26*t),18,p*4,gold);
         spray(target,7,34,26,gold);break;
